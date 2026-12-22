@@ -1,0 +1,6 @@
+bytwx-center (0.1+bytwx1) adrien; urgency=medium
+
+  * Bản đầu tiên đóng gói: GUI 4 tab (Thiết bị/Cập nhật/Khôi phục/Hệ thống)
+  * Thao tác quyền qua pkexec, không chạy sudo trực tiếp
+
+ -- Bytw <duonghoangkkirru138dz@gmail.com>  Tue, 22 Dec 2026 14:00:00 +0000

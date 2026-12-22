@@ -1,0 +1,379 @@
+#!/usr/bin/env python3
+# language: Python 3 (PyGObject GTK3) · file: BytwX-Tools/bytwx-center/bytwx-center
+# BytwX Center — trung tâm vận hành của BytwX:
+#   Tab Thiết bị : âm thanh (pactl), mạng (nmcli), bluetooth, trình quản lý driver
+#   Tab Cập nhật : apt update/upgrade + danh sách gói BytwX đang bị hold
+#   Tab Khôi phục: Timeshift (snapshot, list) + hướng dẫn cứu hộ
+#   Tab Hệ thống : zram, dịch vụ nền, dịch vụ lỗi — trạng thái System Integration
+# Chạy: python3 bytwx-center  — thao tác quyền đi qua pkexec, app không chạy sudo.
+
+import os
+import shutil
+import subprocess
+import threading
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+from gi.repository import GLib, Gtk  # noqa: E402
+
+
+def run_cmd(args: list[str], timeout: int = 25) -> tuple[int, str]:
+    try:
+        p = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
+        return p.returncode, (p.stdout + p.stderr).strip()
+    except FileNotFoundError:
+        return 127, f"Không tìm thấy lệnh: {args[0]}"
+    except subprocess.TimeoutExpired:
+        return 124, "Quá thời gian chờ"
+    except Exception as exc:
+        return 1, str(exc)
+
+
+def service_active(unit: str) -> bool:
+    rc, _ = run_cmd(["systemctl", "is-active", "--quiet", unit])
+    return rc == 0
+
+
+def os_pretty_name() -> str:
+    try:
+        with open("/etc/os-release", encoding="utf-8") as fh:
+            for line in fh:
+                if line.startswith("PRETTY_NAME="):
+                    return line.split("=", 1)[1].strip().strip('"')
+    except OSError:
+        pass
+    return "BytwX"
+
+
+class CenterApp(Gtk.Window):
+    def __init__(self):
+        super().__init__(title=f"BytwX Center — {os_pretty_name()}")
+        self.set_default_size(780, 540)
+        self.busy = False
+
+        nb = Gtk.Notebook()
+        self.add(nb)
+        nb.append_page(self._tab_devices(), Gtk.Label(label="Thiết bị"))
+        nb.append_page(self._tab_updates(), Gtk.Label(label="Cập nhật"))
+        nb.append_page(self._tab_recovery(), Gtk.Label(label="Khôi phục"))
+        nb.append_page(self._tab_system(), Gtk.Label(label="Hệ thống"))
+        self.connect("destroy", Gtk.main_quit)
+        self.show_all()
+
+    # ---------- tiện ích ----------
+    @staticmethod
+    def _textview() -> tuple[Gtk.ScrolledWindow, Gtk.TextView]:
+        scroll = Gtk.ScrolledWindow()
+        scroll.set_vexpand(True)
+        tv = Gtk.TextView(editable=False, wrap_mode=Gtk.WrapMode.WORD_CHAR)
+        tv.set_monospace(True)
+        scroll.add(tv)
+        return scroll, tv
+
+    @staticmethod
+    def _set_text(tv: Gtk.TextView, text: str):
+        tv.get_buffer().set_text(text)
+
+    def _lock(self, buttons: list[Gtk.Button], locked: bool):
+        for b in buttons:
+            b.set_sensitive(not locked)
+
+    # ---------- TAB 1: Thiết bị ----------
+    def _tab_devices(self) -> Gtk.Widget:
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, border_width=12)
+
+        row_audio = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        row_audio.pack_start(Gtk.Label(label="Âm thanh ra:", xalign=0), False, False, 0)
+        self.cb_sink = Gtk.ComboBoxText()
+        self.cb_sink.set_size_request(340, -1)
+        row_audio.pack_start(self.cb_sink, True, True, 0)
+        self.btn_set_sink = Gtk.Button(label="Đặt mặc định")
+        self.btn_set_sink.connect("clicked", lambda _b: self._set_default_sink())
+        row_audio.pack_start(self.btn_set_sink, False, False, 0)
+        btn_pavu = Gtk.Button(label="Âm thanh nâng cao")
+        btn_pavu.connect("clicked", lambda _b: self._launch("pavucontrol"))
+        row_audio.pack_start(btn_pavu, False, False, 0)
+        box.pack_start(row_audio, False, False, 0)
+
+        row_net = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.btn_wifi = Gtk.Button(label="Bật/Tắt WiFi")
+        self.btn_wifi.connect("clicked", lambda _b: self._toggle_wifi())
+        btn_netedit = Gtk.Button(label="Quản lý kết nối")
+        btn_netedit.connect("clicked", lambda _b: self._launch("nm-connection-editor"))
+        btn_bt = Gtk.Button(label="Bật/Tắt Bluetooth")
+        btn_bt.connect("clicked", lambda _b: self._toggle_bluetooth())
+        btn_drv = Gtk.Button(label="Trình quản lý driver")
+        btn_drv.connect("clicked", lambda _b: self._launch("mintdrivers"))
+        for b in (self.btn_wifi, btn_netedit, btn_bt, btn_drv):
+            row_net.pack_start(b, False, False, 0)
+        box.pack_start(row_net, False, False, 0)
+
+        scroll, self.tv_devices = self._textview()
+        box.pack_start(scroll, True, True, 0)
+        self._refresh_devices()
+        return box
+
+    def _refresh_devices(self):
+        parts = ["--- Âm thanh (pactl) ---"]
+        rc, out = run_cmd(["pactl", "list", "short", "sinks"])
+        parts.append(out if rc == 0 else "pactl không khả dụng (chạy trong phiên đồ họa)")
+        rc, default = run_cmd(["pactl", "get-default-sink"])
+        if rc == 0:
+            parts.append(f"Mặc định hiện tại: {default}")
+        parts.append("")
+        parts.append("--- Mạng (nmcli) ---")
+        rc, out = run_cmd(["nmcli", "device", "status"])
+        parts.append(out if rc == 0 else "nmcli không khả dụng")
+        parts.append("")
+        parts.append("--- Bluetooth ---")
+        if shutil.which("bluetoothctl"):
+            rc, out = run_cmd(["bluetoothctl", "devices"])
+            parts.append(out if out else "Không có thiết bị đã ghép nối")
+        else:
+            parts.append("bluetoothctl chưa cài (gói 'bluez')")
+        parts.append("")
+        parts.append("--- Trình quản lý driver ---")
+        parts.append("mintdrivers: " + ("có sẵn ✓" if shutil.which("mintdrivers")
+                                        else "chưa cài"))
+        self._set_text(self.tv_devices, "\n".join(parts))
+        # nạp combo loa
+        self.cb_sink.remove_all()
+        rc, out = run_cmd(["pactl", "list", "short", "sinks"])
+        if rc == 0:
+            for line in out.splitlines():
+                cols = line.split("\t")
+                if len(cols) >= 2:
+                    self.cb_sink.append_text(cols[1])
+            rc2, cur = run_cmd(["pactl", "get-default-sink"])
+            if rc2 == 0 and cur:
+                for i, name in enumerate(self._sink_names()):
+                    if name == cur:
+                        self.cb_sink.set_active(i)
+                        break
+
+    def _sink_names(self) -> list[str]:
+        rc, out = run_cmd(["pactl", "list", "short", "sinks"])
+        return [l.split("\t")[1] for l in out.splitlines() if len(l.split("\t")) >= 2] \
+            if rc == 0 else []
+
+    def _set_default_sink(self):
+        name = self.cb_sink.get_active_text()
+        if not name:
+            return
+        rc, out = run_cmd(["pactl", "set-default-sink", name])
+        self._set_text(self.tv_devices,
+                       ("Đã đặt mặc định: " + name) if rc == 0 else out)
+        self._refresh_devices()
+
+    def _toggle_wifi(self):
+        rc, state = run_cmd(["nmcli", "radio", "wifi"])
+        on = state.strip() == "enabled"
+        run_cmd(["nmcli", "radio", "wifi", "off" if on else "on"])
+        self._refresh_devices()
+
+    def _toggle_bluetooth(self):
+        # rfkill cần root -> pkexec; block/unblock theo trạng thái hiện tại
+        rc, out = run_cmd(["rfkill", "list", "bluetooth"])
+        blocked = "blocked: yes" in out if rc == 0 else False
+        run_cmd(["pkexec", "rfkill", "unblock" if blocked else "block", "bluetooth"])
+        self._refresh_devices()
+
+    def _launch(self, prog: str):
+        if not shutil.which(prog):
+            self._set_text(self.tv_devices, f"[!] '{prog}' chưa cài trên hệ thống.")
+            return
+        subprocess.Popen([prog], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    # ---------- TAB 2: Cập nhật ----------
+    def _tab_updates(self) -> Gtk.Widget:
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, border_width=12)
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.btn_check = Gtk.Button(label="Kiểm tra cập nhật")
+        self.btn_upgrade = Gtk.Button(label="Nâng cấp tất cả")
+        self.btn_hold = Gtk.Button(label="Gói BytwX đang giữ")
+        self.btn_check.connect("clicked", lambda _b: self._check_updates())
+        self.btn_upgrade.connect("clicked", lambda _b: self._confirm_upgrade())
+        self.btn_hold.connect("clicked", lambda _b: self._show_holds())
+        for b in (self.btn_check, self.btn_upgrade, self.btn_hold):
+            row.pack_start(b, False, False, 0)
+        box.pack_start(row, False, False, 0)
+        self.lbl_upd = Gtk.Label(xalign=0, label="Nhấn 'Kiểm tra cập nhật' để bắt đầu.")
+        box.pack_start(self.lbl_upd, False, False, 0)
+        scroll, self.tv_upd = self._textview()
+        box.pack_start(scroll, True, True, 0)
+        return box
+
+    def _worker(self, cmds_done, after, tv=None):
+        """Chạy các lệnh trong thread nền, in log ra text view (mặc định tab Cập nhật),
+        rồi gọi after(). tv: chỉ định text view khác (vd tab Khôi phục)."""
+        tv = tv or self.tv_upd
+
+        def append(text):
+            buf = tv.get_buffer()
+            buf.insert(buf.get_end_iter(), text)
+
+        def ui(fn, *a):
+            GLib.idle_add(fn, *a)
+
+        for label, cmd, timeout in cmds_done:
+            ui(append, f"\n$ {label}\n")
+            try:
+                p = subprocess.Popen(cmd, stdout=subprocess.PIPE,
+                                     stderr=subprocess.STDOUT, text=True,
+                                     errors="replace")
+                assert p.stdout is not None
+                for line in p.stdout:
+                    ui(append, line)
+                rc = p.wait()
+                ui(append, f"[mã thoát {rc}]\n")
+            except Exception as exc:
+                ui(append, f"[!] {exc}\n")
+        ui(after)
+
+    def _check_updates(self):
+        if self.busy:
+            return
+        self.busy = True
+        self._lock([self.btn_check, self.btn_upgrade, self.btn_hold], True)
+        self.lbl_upd.set_text("Đang kiểm tra… (apt-get update)")
+
+        def done():
+            rc, out = run_cmd(["apt", "list", "--upgradable"], timeout=60)
+            lines = [l for l in out.splitlines() if "/stable" in l or "/" in l][1:] \
+                if rc == 0 else []
+            self.lbl_upd.set_text(f"Có {len(lines)} gói có thể nâng cấp." if rc == 0 else out)
+            self._set_text(self.tv_upd, "\n".join(lines) if lines else "(không có gì)")
+            self.busy = False
+            self._lock([self.btn_check, self.btn_upgrade, self.btn_hold], False)
+
+        threading.Thread(
+            target=self._worker,
+            args=(["pkexec apt-get update", ["pkexec", "apt-get", "update"], 600], done),
+            daemon=True).start()
+
+    def _confirm_upgrade(self):
+        dlg = Gtk.MessageDialog(parent=self, message_type=Gtk.MessageType.QUESTION,
+                                text="Nâng cấp tất cả gói?", buttons=Gtk.ButtonsType.YES_NO)
+        dlg.format_secondary_text(
+            "Chạy 'apt-get upgrade -y' với quyền root.\n"
+            "Gói BytwX bị hold sẽ KHÔNG bị ghi đè.")
+        ok = dlg.run() == Gtk.ResponseType.YES
+        dlg.destroy()
+        if not ok or self.busy:
+            return
+        self.busy = True
+        self._lock([self.btn_check, self.btn_upgrade, self.btn_hold], True)
+        self.lbl_upd.set_text("Đang nâng cấp… có thể mất vài phút.")
+
+        def done():
+            self.lbl_upd.set_text("Xong. Kiểm tra lại bằng 'Kiểm tra cập nhật'.")
+            self.busy = False
+            self._lock([self.btn_check, self.btn_upgrade, self.btn_hold], False)
+
+        threading.Thread(
+            target=self._worker,
+            args=(["pkexec apt-get -y upgrade", ["pkexec", "apt-get", "-y", "upgrade"], 3600],
+                  done),
+            daemon=True).start()
+
+    def _show_holds(self):
+        rc, out = run_cmd(["apt-mark", "showhold"])
+        text = out if out else "(không có gói nào bị hold)"
+        self._set_text(self.tv_upd,
+                       "Gói đang bị hold — apt upgrade không ghi đè:\n" + text)
+        self.lbl_upd.set_text("Gói hold thường là các gói BytwX tự build.")
+
+    # ---------- TAB 3: Khôi phục ----------
+    def _tab_recovery(self) -> Gtk.Widget:
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, border_width=12)
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.btn_snapshot = Gtk.Button(label="Tạo snapshot ngay")
+        self.btn_list = Gtk.Button(label="Danh sách snapshot")
+        self.btn_ts = Gtk.Button(label="Mở Timeshift (đầy đủ)")
+        self.btn_snapshot.connect("clicked", lambda _b: self._timeshift_create())
+        self.btn_list.connect("clicked", lambda _b: self._timeshift_list())
+        self.btn_ts.connect("clicked", lambda _b: self._launch("timeshift-gtk"))
+        for b in (self.btn_snapshot, self.btn_list, self.btn_ts):
+            row.pack_start(b, False, False, 0)
+        box.pack_start(row, False, False, 0)
+        self.lbl_rec = Gtk.Label(xalign=0)
+        box.pack_start(self.lbl_rec, False, False, 0)
+        scroll, self.tv_rec = self._textview()
+        self.tv_rec.get_buffer().set_text(
+            "HƯỚNG DẪN CỨU HỘI\n"
+            "1) Hệ thống còn boot được: tạo snapshot + cài lại gói lỗi.\n"
+            "2) Không boot được: vào GRUB > 'Advanced options' > Recovery mode.\n"
+            "3) Hỏng nặng: boot Live USB BytwX, khôi phục snapshot Timeshift\n"
+            "   (chức năng Restore trong Timeshift trên Live).\n"
+            "4) Lệnh hữu ích khi chroot: mount /dev/sdXN /mnt; for d in dev proc sys;\n"
+            "   do mount --bind /$d /mnt/$d; done; chroot /mnt.\n")
+        box.pack_start(scroll, True, True, 0)
+        self.lbl_rec.set_text("Timeshift: " +
+                              ("có sẵn ✓" if shutil.which("timeshift") else "chưa cài"))
+        return box
+
+    def _timeshift_create(self):
+        if self.busy or not shutil.which("timeshift"):
+            self.lbl_rec.set_text("[!] Cần cài gói 'timeshift'.")
+            return
+        self.busy = True
+        self._lock([self.btn_snapshot, self.btn_list, self.btn_ts], True)
+        self.lbl_rec.set_text("Đang tạo snapshot (vài phút)…")
+
+        def done():
+            self.lbl_rec.set_text("Xong. Xem danh sách để chắc chắn có snapshot mới.")
+            self.busy = False
+            self._lock([self.btn_snapshot, self.btn_list, self.btn_ts], False)
+
+        threading.Thread(
+            target=self._worker,
+            args=(["pkexec timeshift --create", ["pkexec", "timeshift", "--create",
+                                                 "--comments", "BytwX Center"], 1800],
+                  done, self.tv_rec),
+            daemon=True).start()
+
+    def _timeshift_list(self):
+        if not shutil.which("timeshift"):
+            self.lbl_rec.set_text("[!] Cần cài gói 'timeshift'.")
+            return
+        threading.Thread(
+            target=self._worker,
+            args=(["pkexec timeshift --list", ["pkexec", "timeshift", "--list"], 120],
+                  lambda: None, self.tv_rec),
+            daemon=True).start()
+
+    # ---------- TAB 4: Hệ thống ----------
+    def _tab_system(self) -> Gtk.Widget:
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, border_width=12)
+        scroll, tv = self._textview()
+        box.pack_start(scroll, True, True, 0)
+        parts = [f"Hệ điều hành : {os_pretty_name()}"]
+
+        rc, out = run_cmd(["zramctl"])
+        parts.append("--- zram (swap nén trên RAM) ---")
+        parts.append(out if rc == 0 and out else "zram chưa hoạt động")
+        try:
+            with open("/proc/sys/vm/swappiness", encoding="utf-8") as fh:
+                parts.append(f"vm.swappiness = {fh.read().strip()}")
+            with open("/proc/sys/vm/page-cluster", encoding="utf-8") as fh:
+                parts.append(f"vm.page-cluster = {fh.read().strip()}")
+        except OSError:
+            pass
+
+        parts.append("\n--- Dịch vụ then chốt (chỉ hiển thị, không tắt từ app) ---")
+        for unit in ("NetworkManager", "pipewire", "pulseaudio", "dbus",
+                     "lightdm", "bluetooth", "ufw", "apparmor"):
+            if service_active(unit):
+                parts.append(f"  {unit}: chạy ✓")
+        rc, out = run_cmd(["systemctl", "--failed", "--no-legend"])
+        failed = [l for l in out.splitlines() if l.strip()] if rc == 0 else []
+        parts.append(f"\nDịch vụ lỗi (systemctl --failed): {len(failed)}")
+        parts.extend("  " + l for l in failed)
+        self._set_text(tv, "\n".join(parts))
+        return box
+
+
+if __name__ == "__main__":
+    CenterApp()
+    Gtk.main()

@@ -114,15 +114,24 @@ jobs:
           merge-multiple: true
           path: out
 
+      - name: Tạo SHA256SUMS cho toàn bộ .deb
+        run: |
+          set -euo pipefail
+          cd out
+          rm -f SHA256SUMS
+          sha256sum *.deb | LC_ALL=C sort -k2 > SHA256SUMS
+          cat SHA256SUMS
+
       - name: Đẩy lên GitHub Releases
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}   # job này không checkout — gh cần biết repo qua env
         run: |
           TAG="${{ github.ref_name }}"
+          ASSETS=(out/*.deb out/SHA256SUMS)
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" out/*.deb --clobber
+            gh release upload "$TAG" "${ASSETS[@]}" --clobber
           else
-            gh release create "$TAG" out/*.deb --title "BytwX packages $TAG" \
-              --notes "Gói .deb tự build — BytwX-OS tải qua scripts/fetch-custom-debs.sh."
+            gh release create "$TAG" "${ASSETS[@]}" --title "BytwX packages $TAG" \
+              --notes "Gói .deb tự build kèm SHA256SUMS — BytwX-OS tải và xác minh qua scripts/fetch-custom-debs.sh."
           fi

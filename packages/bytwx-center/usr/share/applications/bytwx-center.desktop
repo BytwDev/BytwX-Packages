@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=BytwX Center
+GenericName=System Center
+Comment=Thiết bị, cập nhật, khôi phục và trạng thái hệ thống BytwX
+Comment[vi]=Trung tâm vận hành BytwX: thiết bị, cập nhật, khôi phục, hệ thống
+Exec=bytwx-center
+Icon=preferences-system
+Terminal=false
+Categories=System;X-XFCE;Utility;
+Keywords=bytwx;thiết bị;cập nhật;khôi phục;timeshift;zram;network;
+StartupNotify=true
