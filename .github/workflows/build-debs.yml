@@ -117,6 +117,7 @@ jobs:
       - name: Đẩy lên GitHub Releases
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}   # job này không checkout — gh cần biết repo qua env
         run: |
           TAG="${{ github.ref_name }}"
           if gh release view "$TAG" >/dev/null 2>&1; then
