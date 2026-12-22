@@ -31,24 +31,35 @@ jobs:
         id: set
         run: |
           set -euo pipefail
-          list_all() {
+          changed_names() {
+            if [ "${{ github.event_name }}" = "push" ]; then
+              BEFORE="${{ github.event.before }}"
+              if [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ] \
+                 && git rev-parse -q --verify "${BEFORE}^{commit}" >/dev/null 2>&1; then
+                # || true: grep không khớp dòng nào là chuyện bình thường, KHÔNG phải lỗi
+                git diff --name-only "$BEFORE" HEAD \
+                  | grep '^packages/' | cut -d/ -f2 | sort -u || true
+              fi
+            fi
+          }
+          all_names() {
             for d in packages/*/; do
               [ -f "${d}debian/control" ] && basename "$d" || true
             done
           }
-          CHANGED=""
-          if [ "${{ github.event_name }}" = "push" ]; then
-            BEFORE="${{ github.event.before }}"
-            if [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ] \
-               && git rev-parse -q --verify "${BEFORE}^{commit}" >/dev/null 2>&1; then
-              CHANGED="$(git diff --name-only "$BEFORE" HEAD \
-                | grep '^packages/' | cut -d/ -f2 | sort -u || true)"
+          # Ưu tiên gói vừa thay đổi; nếu trống (push đầu tiên / workflow_dispatch /
+          # chỉ sửa file ngoài packages/) => build tất cả gói
+          CANDIDATES="$(changed_names || true)"
+          [ -n "$CANDIDATES" ] || CANDIDATES="$(all_names || true)"
+          # Chỉ giữ gói hợp lệ (có debian/control) — loại ".gitkeep" và thư mục dở dang.
+          # LƯU Ý: không dùng grep giữa pipeline vì pipefail sẽ coi "không khớp" là lỗi.
+          VALID=""
+          for p in $CANDIDATES; do
+            if [ -f "packages/${p}/debian/control" ]; then
+              VALID="${VALID}${p}"$'\n'
             fi
-          fi
-          # push đầu tiên, workflow_dispatch, hoặc diff rỗng => build tất cả gói
-          PKGS="$(printf '%s\n' "$CHANGED" | grep -v '^$' || true)"
-          [ -n "$PKGS" ] || PKGS="$(list_all)"
-          JSON="$(printf '%s\n' "$PKGS" | grep -v '^$' | jq -R -s -c 'split("\n") | map(select(length > 0))')"
+          done
+          JSON="$(printf '%s\n' "$VALID" | jq -R -s -c 'split("\n") | map(select(length > 0))')"
           echo "packages=$JSON" >> "$GITHUB_OUTPUT"
 
   build:
