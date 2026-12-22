@@ -1,0 +1,8 @@
+mintwelcome (2.6.4+bytwx1) adrien; urgency=medium
+
+  * BytwX rebrand: dist_name -> BytwX, forum/documentation/contribute
+    links -> github.com/BytwDev
+  * Base: Linux Mint mintwelcome 2.6.4 (codename adrien)
+  * Phiên bản +bytwx1 cao hơn bản gốc 2.6.4 để thay thế sạch khi cài
+
+ -- Bytw <duonghoangkkirru138dz@gmail.com>  Tue, 22 Dec 2026 12:30:00 +0000

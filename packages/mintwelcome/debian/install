@@ -1,0 +1,9 @@
+usr/bin/mintwelcome usr/bin
+usr/bin/mintwelcome-launcher usr/bin
+usr/lib/linuxmint/mintwelcome/mintwelcome.py usr/lib/linuxmint/mintwelcome
+usr/share/applications/mintwelcome.desktop usr/share/applications
+usr/share/applications/kde4/mintwelcome.desktop usr/share/applications/kde4
+usr/share/icons/hicolor/scalable/apps/mintwelcome.svg usr/share/icons/hicolor/scalable/apps
+usr/share/linuxmint/mintwelcome/mintwelcome.ui usr/share/linuxmint/mintwelcome
+usr/share/pixmaps/mintwelcome.svg usr/share/pixmaps
+etc/xdg/autostart/mintwelcome.desktop etc/xdg/autostart

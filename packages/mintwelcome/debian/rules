@@ -1,0 +1,12 @@
+#!/usr/bin/make -f
+# language: make · file: BytwX-Packages/packages/mintwelcome/debian/rules
+# Build debhelper thường. Ghi chú: git trên Windows không giữ được bit +x,
+# nên phải chmod lại 2 launcher trong /usr/bin sau khi dh chép file.
+
+%:
+	dh $@
+
+override_dh_fixperms:
+	dh_fixperms
+	chmod +x debian/mintwelcome/usr/bin/mintwelcome \
+	         debian/mintwelcome/usr/bin/mintwelcome-launcher

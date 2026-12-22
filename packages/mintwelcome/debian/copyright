@@ -1,0 +1,10 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: mintwelcome
+Source: https://github.com/linuxmint/mintwelcome (GPL-2.0+),
+        rebranded for BytwX by Bytw.
+
+Files: *
+Copyright: 2026 Bytw <duonghoangkkirru138dz@gmail.com>
+           (c) Linux Mint team (upstream mintwelcome)
+License: GPL-2.0+
+ This package inherits the upstream Linux Mint mintwelcome license (GPL-2.0+).
