@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+# language: bash · file: scripts/sync-from-tools.sh · target: Linux / Git Bash / GitHub Actions
+# ĐỒNG BỘ mã nguồn đã sửa từ BytwX-Tools sang cây đóng gói của BytwX-Packages.
+#
+# Vì sao cần: BytwX-Tools giữ mã nguồn gốc; BytwX-Packages giữ bản copy để dpkg-buildpackage
+# đóng gói. Trước đây copy tay nên dễ lệch (sửa Tools nhưng quên copy sang Packages).
+#
+# Cách dùng (đứng ở thư mục BytwX-Packages):
+#   bash scripts/sync-from-tools.sh ../BytwX-Tools            # chép các file lệch sang packages/
+#   bash scripts/sync-from-tools.sh --check ../BytwX-Tools    # chỉ kiểm tra; lệch => exit 1 (CI dùng)
+#
+# Chỉ đồng bộ các file THỰC SỰ được cài vào .deb (theo debian/install). Không đụng debian/*,
+# tests/, data/config (mẫu cấu hình người dùng) hay README.
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(dirname "$SCRIPT_DIR")"
+
+MODE="sync"
+if [ "${1:-}" = "--check" ]; then
+  MODE="check"
+  shift
+fi
+TOOLS_DIR="${1:-}"
+if [ -z "$TOOLS_DIR" ]; then
+  echo "Dùng: $0 [--check] <đường-dẫn-BytwX-Tools>" >&2
+  exit 2
+fi
+case "$TOOLS_DIR" in
+  /*) : ;;
+  *) TOOLS_DIR="$(pwd)/$TOOLS_DIR" ;;
+esac
+[ -d "$TOOLS_DIR" ] || { echo "[sync] Không thấy thư mục BytwX-Tools: $TOOLS_DIR" >&2; exit 2; }
+cd "$REPO_ROOT"
+
+MISMATCH=0
+SYNCED=0
+CHECKED=0
+
+sync_file() {
+  local src_rel="$1" dst_rel="$2" mode="${3:-0644}"
+  local src="$TOOLS_DIR/$src_rel" dst="$REPO_ROOT/$dst_rel"
+  if [ ! -f "$src" ]; then
+    echo "[sync][LỖI] Thiếu file nguồn trong Tools: $src_rel" >&2
+    exit 2
+  fi
+  CHECKED=$((CHECKED + 1))
+  if [ "$MODE" = "check" ]; then
+    if [ ! -f "$dst" ] || ! cmp -s "$src" "$dst"; then
+      echo "[sync] LỆCH: $dst_rel  <-  Tools/$src_rel"
+      MISMATCH=$((MISMATCH + 1))
+    fi
+    return 0
+  fi
+  if [ -f "$dst" ] && cmp -s "$src" "$dst"; then
+    return 0
+  fi
+  mkdir -p "$(dirname "$dst")"
+  install -m "$mode" "$src" "$dst"
+  echo "[sync] cập nhật: $dst_rel  <-  Tools/$src_rel"
+  SYNCED=$((SYNCED + 1))
+}
+
+# --- bytwx-center ---
+sync_file "bytwx-center/bytwx-center"             "packages/bytwx-center/usr/bin/bytwx-center" 0755
+sync_file "bytwx-center/data/bytwx-center.desktop" "packages/bytwx-center/usr/share/applications/bytwx-center.desktop"
+
+# --- bytwx-security ---
+sync_file "security/bytwx-security" "packages/bytwx-security/usr/bin/bytwx-security" 0755
+for f in bytwx-ondaccess-setup bytwx-scan-cli bytwx-security-selftest bytwx-usb-scan; do
+  sync_file "security/tools/$f" "packages/bytwx-security/usr/bin/$f" 0755
+done
+sync_file "security/data/bytwx-security.desktop" "packages/bytwx-security/usr/share/applications/bytwx-security.desktop"
+for f in bytwx-quickscan.service bytwx-quickscan.timer bytwx-usb-scan@.service; do
+  sync_file "security/data/systemd/$f" "packages/bytwx-security/lib/systemd/system/$f"
+done
+sync_file "security/data/udev/99-bytwx-usb-scan.rules" "packages/bytwx-security/etc/udev/rules.d/99-bytwx-usb-scan.rules"
+
+# --- mintwelcome: toàn bộ etc/ + usr/ (trừ README.md và .git) ---
+[ -d "$TOOLS_DIR/mintwelcome" ] || { echo "[sync][LỖI] Thiếu thư mục Tools/mintwelcome" >&2; exit 2; }
+while IFS= read -r -d '' src_abs; do
+  rel="${src_abs#"$TOOLS_DIR/mintwelcome/"}"
+  sync_file "mintwelcome/$rel" "packages/mintwelcome/$rel"
+done < <(find "$TOOLS_DIR/mintwelcome" \( -path '*/.git' -o -path '*/.git/*' \) -prune -o -type f ! -name 'README.md' -print0)
+
+if [ "$MODE" = "check" ]; then
+  if [ "$MISMATCH" -gt 0 ]; then
+    echo "[sync] PHÁT HIỆN $MISMATCH file trong packages/ LỆCH so với BytwX-Tools." >&2
+    echo "[sync] Cách sửa: bash scripts/sync-from-tools.sh ../BytwX-Tools  rồi commit + tăng version debian/changelog." >&2
+    exit 1
+  fi
+  echo "[sync] OK: $CHECKED file trong packages/ khớp BytwX-Tools."
+else
+  echo "[sync] Xong: cập nhật $SYNCED / kiểm tra $CHECKED file."
+fi

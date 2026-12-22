@@ -27,6 +27,19 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Lấy BytwX-Tools để đối chiếu mã nguồn
+        # BytwX-Tools là repo public; chỉ đọc, không cần token đặc biệt
+        uses: actions/checkout@v4
+        with:
+          repository: BytwDev/BytwX-Tools
+          path: .tools-src
+          persist-credentials: false
+
+      - name: Kiểm tra đồng bộ Tools -> Packages
+        # Chặn build nếu packages/ còn bản copy cũ lệch với mã nguồn trong BytwX-Tools.
+        # Sửa: bash scripts/sync-from-tools.sh ../BytwX-Tools (rồi tăng version debian/changelog)
+        run: bash scripts/sync-from-tools.sh --check .tools-src
+
       - name: Rút danh sách gói
         id: set
         run: |

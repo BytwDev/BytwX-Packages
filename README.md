@@ -10,8 +10,25 @@ BytwX-Packages/
 │   └── <tên-gói>/          # vd: mintwelcome
 │       ├── debian/         # control, changelog, rules, install... (định dạng Debian chuẩn)
 │       ├── <mã nguồn/patch>...
+├── scripts/
+│   └── sync-from-tools.sh  # đồng bộ / kiểm tra mã nguồn từ BytwX-Tools
 └── .github/workflows/build-debs.yml
 ```
+
+## Đồng bộ mã nguồn từ BytwX-Tools (bắt buộc)
+
+`BytwX-Tools` là nơi giữ mã nguồn; `packages/<tên-gói>/` giữ bản copy để đóng gói. **Không copy tay.**
+
+```bash
+# đứng ở thư mục BytwX-Packages (cần clone BytwX-Tools cạnh bên)
+bash scripts/sync-from-tools.sh ../BytwX-Tools          # chép các file lệch sang packages/
+bash scripts/sync-from-tools.sh --check ../BytwX-Tools  # chỉ kiểm tra, lệch => exit 1
+```
+
+- CI (`build-debs.yml`, job `detect`) tự checkout `BytwDev/BytwX-Tools` và chạy `--check`:
+  **Tools sửa mà chưa đồng bộ sang Packages thì build đỏ ngay**, không ra `.deb` cũ.
+- Sau khi sync, **luôn tăng version trong `debian/changelog`** của gói vừa sửa rồi mới commit/tag.
+- Script chỉ đồng bộ file được cài vào `.deb` (theo `debian/install`); không đụng `debian/`, `tests/`, `security/data/config/` (mẫu cấu hình) hay `README.md`.
 
 ## Cách thêm một gói mới
 
