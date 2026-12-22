@@ -1,0 +1,10 @@
+usr/bin/bytwx-security usr/bin
+usr/bin/bytwx-usb-scan usr/bin
+usr/bin/bytwx-scan-cli usr/bin
+usr/bin/bytwx-ondaccess-setup usr/bin
+usr/bin/bytwx-security-selftest usr/bin
+usr/share/applications/bytwx-security.desktop usr/share/applications
+etc/udev/rules.d/99-bytwx-usb-scan.rules etc/udev/rules.d
+lib/systemd/system/bytwx-usb-scan@.service lib/systemd/system
+lib/systemd/system/bytwx-quickscan.service lib/systemd/system
+lib/systemd/system/bytwx-quickscan.timer lib/systemd/system

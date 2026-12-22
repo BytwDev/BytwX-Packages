@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# language: bash · file: BytwX-Tools/security/tools/bytwx-ondaccess-setup
+# Bật/tắt quét real-time (clamonacc) — CHỈ /home, chỉ PHÁT HIỆN không chặn file.
+# Được app gọi qua pkexec: bytwx-ondaccess-setup on|off
+# Cấu hình nằm trong khối có đánh dấu BEGIN/END để tắt là xóa sạch, không rác.
+
+set -euo pipefail
+
+CONF=/etc/clamav/clamd.conf
+B="# --- bytwx-security on-access (begin) ---"
+E="# --- bytwx-security on-access (end) ---"
+
+[ -f "$CONF" ] || { echo "Thiếu $CONF — hãy cài gói 'clamav-daemon' trước"; exit 1; }
+
+has_unit() { systemctl list-unit-files --type=service 2>/dev/null | grep -q "^$1\.service"; }
+
+case "${1:-}" in
+  on)
+    if ! grep -qF "$B" "$CONF"; then
+      cat >> "$CONF" <<EOF
+$B
+OnAccessIncludePath /home
+OnAccessExcludeUname clamav
+OnAccessExcludeUname root
+OnAccessPrevention false
+OnAccessExtraScanning false
+$E
+EOF
+    fi
+    systemctl enable --now clamav-daemon clamav-freshclam
+    systemctl restart clamav-daemon
+    if has_unit clamav-clamonacc; then
+      systemctl enable --now clamav-clamonacc.service || true
+    fi
+    echo "Real-time BẬT — chỉ /home, chỉ phát hiện (không chặn file). RAM tăng ~300-400 MB."
+    ;;
+  off)
+    # xóa đúng khối đánh dấu của BytwX, không đụng cấu hình khác của clamd
+    sed -i "\\|^$(printf '%s' "$B" | sed 's/[][\\.*^$/]/\\&/g')|,\\|^$E|d" "$CONF" 2>/dev/null \
+      || sed -i "/bytwx-security on-access (begin)/,/bytwx-security on-access (end)/d" "$CONF"
+    if has_unit clamav-clamonacc; then
+      systemctl disable --now clamav-clamonacc.service || true
+    fi
+    systemctl restart clamav-daemon 2>/dev/null || true
+    echo "Real-time TẮT — trở lại quét theo yêu cầu + USB."
+    ;;
+  *)
+    echo "Cách dùng: $0 on|off"
+    exit 1
+    ;;
+esac

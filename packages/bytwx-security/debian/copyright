@@ -1,0 +1,8 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: bytwx-security
+Source: https://github.com/BytwDev/BytwX-Tools
+
+Files: *
+Copyright: 2026 Bytw <duonghoangkkirru138dz@gmail.com>
+License: GPL-3.0+
+ Engine quét là ClamAV (GPL-2.0+), GUI gốc của dự án BytwX.

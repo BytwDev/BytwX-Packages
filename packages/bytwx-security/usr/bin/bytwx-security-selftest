@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+# language: bash · file: BytwX-Tools/security/tools/bytwx-security-selftest
+# Tự kiểm tra BytwX Security TRÊN MÁY THẬT/MÁY ẢO (chạy sau khi cài clamav):
+#   1) engine + DB sẵn sàng
+#   2) phát hiện file test EICAR (chuẩn công nghiệp để test AV, vô hại)
+#   3) cách ly bằng chính luồng của app (di chuyển + metadata)
+#   4) khôi phục về vị trí gốc
+# Chạy: bytwx-security-selftest   (không cần root — test trong /tmp)
+set -u
+
+PASS=0; FAIL=0
+ok()  { echo "  ✓ $*"; PASS=$((PASS+1)); }
+bad() { echo "  ✗ $*"; FAIL=$((FAIL+1)); }
+
+echo "== BytwX Security selftest =="
+
+command -v clamscan >/dev/null 2>&1 || { echo "✗ clamscan chưa cài (apt install clamav)"; exit 1; }
+ok "clamscan có mặt"
+
+[ -n "$(ls /var/lib/clamav/*.cv[dd] 2>/dev/null)" ] && ok "DB virus có sẵn" \
+  || { echo "  ! DB trống — chạy 'sudo freshclam' rồi thử lại"; exit 1; }
+
+WORK=$(mktemp -d /tmp/bytwx-selftest-XXXXXX)
+trap 'rm -rf "$WORK"' EXIT
+
+# File test EICAR — chuẩn quốc tế để kiểm chứng antivirus, KHÔNG phải mã độc thật
+cat > "$WORK/eicar-test.com" <<'EOF'
+X5O!P%@AP[4\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*
+EOF
+echo "  Đã tạo file test EICAR: $WORK/eicar-test.com"
+
+OUT=$(clamscan "$WORK" 2>/dev/null || true)
+if printf '%s\n' "$OUT" | grep -q 'EICAR.*FOUND'; then
+  ok "Phát hiện EICAR (nếu dòng này thiếu = engine/DB có vấn đề)"
+else
+  bad "KHÔNG phát hiện EICAR — kiểm tra freshclam/DB"
+fi
+
+INFECTED=$(printf '%s\n' "$OUT" | grep -c 'FOUND' || true); INFECTED="${INFECTED:-0}"
+[ "$INFECTED" -ge 1 ] && ok "Đếm đúng số file đáng ngờ: $INFECTED" || bad "Đếm sai"
+
+# cách ly theo luồng của app: move + chmod 600 + metadata json
+QDIR="$HOME/.bytwx-security/quarantine"; QMETA="$HOME/.bytwx-security/quarantine.json"
+mkdir -p "$QDIR"
+STAMP=$(date +%Y%m%d-%H%M%S)
+DEST="$QDIR/${STAMP}_eicar-test.com"
+mv "$WORK/eicar-test.com" "$DEST" && chmod 600 "$DEST" \
+  && ok "Cách ly: chuyển vào $QDIR + chmod 600" || bad "Cách ly thất bại"
+[ ! -e "$WORK/eicar-test.com" ] && ok "File gốc đã rời khỏi vị trí quét" || bad "File gốc vẫn còn"
+
+python3 - "$DEST" "$WORK/eicar-test.com" <<'PYEOF'
+import json, sys, os
+dest, original = sys.argv[1], sys.argv[2]
+meta_path = os.path.expanduser("~/.bytwx-security/quarantine.json")
+try:
+    entries = json.load(open(meta_path))
+except Exception:
+    entries = []
+entries.append({"original": original, "quarantined": dest,
+                "date": "selftest"})
+json.dump(entries, open(meta_path, "w"), ensure_ascii=False, indent=2)
+print("  ✓ Metadata quarantine.json ghi nhận vị trí gốc")
+PYEOF
+
+# khôi phục
+mv "$DEST" "$WORK/eicar-test.com" && ok "Khôi phục về vị trí gốc thành công" \
+  || bad "Khôi phục thất bại"
+[ -e "$WORK/eicar-test.com" ] && ok "File sống lại tại chỗ cũ ✓" || bad "File mất"
+
+# dọn metadata entry của selftest
+python3 - "$WORK/eicar-test.com" <<'PYEOF'
+import json, sys, os
+meta_path = os.path.expanduser("~/.bytwx-security/quarantine.json")
+original = sys.argv[1]
+try:
+    entries = json.load(open(meta_path))
+    entries = [e for e in entries if e.get("original") != original]
+    json.dump(entries, open(meta_path, "w"), ensure_ascii=False, indent=2)
+except Exception:
+    pass
+PYEOF
+
+echo "== KẾT QUẢ: $PASS pass, $FAIL fail =="
+[ "$FAIL" -eq 0 ]

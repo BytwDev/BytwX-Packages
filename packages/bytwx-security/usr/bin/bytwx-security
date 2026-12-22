@@ -1,0 +1,605 @@
+#!/usr/bin/env python3
+# language: Python 3 (PyGObject GTK3) · file: BytwX-Tools/security/bytwx-security
+# BytwX Security — trung tâm bảo mật của BytwX:
+#   Tab Quét virus : quét clamscan/clamdscan, chống quét nhầm (loại trừ mặc định + config),
+#                    cách ly file nhiễm + khôi phục, lịch quét /home hằng tuần (systemd timer)
+#   Tab Cách ly    : xem/xem lại vị trí gốc/khôi phục/xóa vĩnh viễn file đã cách ly
+#   Tab Tường lửa  : ufw trạng thái + bật/tắt (pkexec)
+#   Tab AppArmor   : trạng thái profile
+# Chạy: python3 bytwx-security  (không chạy sudo; quyền qua pkexec; không bật PUA — giảm báo nhầm)
+
+import datetime
+import glob
+import json
+import os
+import re
+import shutil
+import subprocess
+import threading
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+from gi.repository import GLib, Gtk  # noqa: E402
+
+CLAM_DB_DIR = "/var/lib/clamav"
+QUICK_SCAN_PATHS = [os.path.expanduser("~/Downloads"), os.path.expanduser("~/Desktop")]
+
+APP_DIR = os.path.dirname(os.path.abspath(__file__))
+CONF_DIR = os.path.expanduser("~/.config/bytwx-security")
+EXCLUDE_DIRS_FILE = os.path.join(CONF_DIR, "exclude-dirs.conf")
+EXCLUDE_FILES_FILE = os.path.join(CONF_DIR, "exclude-files.conf")
+HISTORY_FILE = os.path.expanduser("~/.local/share/bytwx-security/history.log")
+ONACCESS_MARK = "# --- bytwx-security on-access (begin) ---"
+
+QUAR_DIR = os.path.expanduser("~/.bytwx-security/quarantine")
+QUAR_META = os.path.expanduser("~/.bytwx-security/quarantine.json")
+TIMER_UNIT = "bytwx-quickscan.timer"
+
+# Thư mục KHÔNG quét khi "quét toàn bộ": pseudo-filesystem (treo máy nếu quét),
+# DB ClamAV (heuristic dễ báo nhầm), Docker/snap (nội dung đóng gói), USB
+# (đã có luồng quét riêng), phân vùng EFI.
+DEFAULT_FULL_SCAN_EXCLUDES = [
+    "/proc", "/sys", "/dev", "/run",
+    "/var/lib/clamav", "/var/lib/docker", "/snap",
+    "/media", "/boot/efi",
+]
+
+
+def run_cmd(args: list[str], timeout: int = 30) -> tuple[int, str]:
+    try:
+        p = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
+        return p.returncode, (p.stdout + p.stderr).strip()
+    except FileNotFoundError:
+        return 127, f"Không tìm thấy lệnh: {args[0]}"
+    except Exception as exc:
+        return 1, str(exc)
+
+
+def service_active(unit: str) -> bool:
+    rc, _ = run_cmd(["systemctl", "is-active", "--quiet", unit])
+    return rc == 0
+
+
+def service_enabled(unit: str) -> bool:
+    rc, _ = run_cmd(["systemctl", "is-enabled", "--quiet", unit])
+    return rc == 0
+
+
+def clamav_installed() -> bool:
+    return shutil.which("clamscan") is not None
+
+
+def db_updated_at() -> str:
+    files = glob.glob(os.path.join(CLAM_DB_DIR, "*.cv[dd]"))
+    if not files:
+        return "chưa có (chạy 'sudo freshclam' lần đầu)"
+    newest = max(os.path.getmtime(f) for f in files)
+    return datetime.datetime.fromtimestamp(newest).strftime("%d/%m/%Y %H:%M")
+
+
+def load_regexes(path: str) -> list[str]:
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return [l.strip() for l in fh if l.strip() and not l.strip().startswith("#")]
+    except OSError:
+        return []
+
+
+def onaccess_enabled() -> bool:
+    try:
+        with open("/etc/clamav/clamd.conf", encoding="utf-8", errors="replace") as fh:
+            return ONACCESS_MARK in fh.read()
+    except OSError:
+        return False
+
+
+def build_scan_cmd(paths: list[str], full: bool) -> tuple[list[str], str]:
+    """Dựng lệnh quét an toàn. LƯU Ý: clamdscan KHÔNG hỗ trợ --exclude-* —
+    loại trừ của clamd nằm trong /etc/clamav/clamd.conf."""
+    if service_active("clamav-daemon"):
+        return (["clamdscan", "--multiscan", "--fdpass"] + paths,
+                "clamdscan — loại trừ theo /etc/clamav/clamd.conf")
+    cmd = ["clamscan", "-r", "--max-filesize=200M", "--max-scansize=800M"]
+    n = 0
+    if full:
+        for d in DEFAULT_FULL_SCAN_EXCLUDES:
+            # neo regex: ^/proc(/|$) — tránh trúng nhầm "/usr/share/proc..."
+            cmd += ["--exclude-dir", f"^{re.escape(d)}(/|$)"]
+            n += 1
+    for rx in load_regexes(EXCLUDE_DIRS_FILE):
+        cmd += ["--exclude-dir", rx]
+        n += 1
+    for rx in load_regexes(EXCLUDE_FILES_FILE):
+        cmd += ["--exclude", rx]
+        n += 1
+    cmd += paths
+    return (cmd, f"clamscan — {n} quy tắc loại trừ, KHÔNG bật PUA "
+                 "(giảm tối đa báo nhầm)")
+
+
+def load_quarantine_meta() -> list[dict]:
+    try:
+        with open(QUAR_META, encoding="utf-8") as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return []
+
+
+def save_quarantine_meta(entries: list[dict]):
+    os.makedirs(os.path.dirname(QUAR_META), exist_ok=True)
+    with open(QUAR_META, "w", encoding="utf-8") as fh:
+        json.dump(entries, fh, ensure_ascii=False, indent=2)
+
+
+def append_history(summary: str):
+    try:
+        os.makedirs(os.path.dirname(HISTORY_FILE), exist_ok=True)
+        with open(HISTORY_FILE, "a", encoding="utf-8") as fh:
+            fh.write(f"{datetime.datetime.now():%F %T}\t{summary}\n")
+    except OSError:
+        pass
+
+
+class SecurityApp(Gtk.Window):
+    def __init__(self):
+        super().__init__(title="BytwX Security")
+        self.set_default_size(780, 560)
+        self.scan_proc = None
+        self.scanning = False
+        self.found_paths: list[str] = []
+
+        notebook = Gtk.Notebook()
+        self.add(notebook)
+        notebook.append_page(self._make_scan_tab(), Gtk.Label(label="Quét virus"))
+        notebook.append_page(self._make_quarantine_tab(), Gtk.Label(label="Cách ly"))
+        notebook.append_page(self._make_firewall_tab(), Gtk.Label(label="Tường lửa"))
+        notebook.append_page(self._make_apparmor_tab(), Gtk.Label(label="AppArmor"))
+        self.connect("destroy", Gtk.main_quit)
+        self.show_all()
+
+    # ---------- Tab 1: Quét virus ----------
+
+    def _make_scan_tab(self) -> Gtk.Widget:
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8,
+                      border_width=12)
+
+        status_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        self.lbl_engine = Gtk.Label(xalign=0)
+        self.lbl_db = Gtk.Label(xalign=0)
+        self.lbl_realtime = Gtk.Label(xalign=0)
+        for lbl in (self.lbl_engine, self.lbl_db, self.lbl_realtime):
+            status_box.pack_start(lbl, True, True, 0)
+        box.pack_start(status_box, False, False, 0)
+
+        row_btn = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.btn_quick = Gtk.Button(label="Quét nhanh")
+        self.btn_full = Gtk.Button(label="Quét toàn bộ")
+        self.btn_custom = Gtk.Button(label="Chọn thư mục…")
+        self.btn_toggle_rt = Gtk.Button(label="Bật real-time (/home)")
+        self.btn_quarantine = Gtk.Button(label="Cách ly file nhiễm")
+        self.btn_cancel = Gtk.Button(label="Dừng quét")
+        self.btn_cancel.set_sensitive(False)
+        self.btn_quarantine.set_sensitive(False)
+        for b in (self.btn_quick, self.btn_full, self.btn_custom,
+                  self.btn_toggle_rt, self.btn_quarantine, self.btn_cancel):
+            row_btn.pack_start(b, False, False, 0)
+            b.connect("clicked", self._on_button)
+        box.pack_start(row_btn, False, False, 0)
+
+        self.chk_schedule = Gtk.CheckButton(
+            label="Quét /home tự động hằng tuần (Chủ nhật 03:00)")
+        self.chk_schedule.set_active(service_enabled(TIMER_UNIT))
+        self.chk_schedule.connect("toggled", self._on_schedule_toggled)
+        box.pack_start(self.chk_schedule, False, False, 0)
+
+        self.lbl_progress = Gtk.Label(xalign=0, label="Sẵn sàng.")
+        box.pack_start(self.lbl_progress, False, False, 0)
+
+        scroll = Gtk.ScrolledWindow()
+        scroll.set_vexpand(True)
+        self.txt_log = Gtk.TextView(editable=False, wrap_mode=Gtk.WrapMode.WORD_CHAR)
+        self.txt_log.set_monospace(True)
+        scroll.add(self.txt_log)
+        box.pack_start(scroll, True, True, 0)
+
+        self._refresh_scan_status()
+        return box
+
+    def _refresh_scan_status(self):
+        if clamav_installed():
+            self.lbl_engine.set_text("Engine: ClamAV ✓ đã cài")
+            self.lbl_db.set_text(f"DB virus cập nhật: {db_updated_at()}")
+        else:
+            self.lbl_engine.set_text("Engine: ✗ chưa cài (cần gói 'clamav')")
+            self.lbl_db.set_text("DB virus: —")
+        rt = onaccess_enabled()
+        self.lbl_realtime.set_text(
+            "Real-time: ĐANG BẬT (chỉ /home — chỉ PHÁT HIỆN, không chặn file)"
+            if rt else
+            "Real-time: ĐANG TẮT (mặc định — quét khi yêu cầu + tự quét USB)")
+        self.btn_toggle_rt.set_label("Tắt real-time" if rt else "Bật real-time (/home)")
+        self.chk_schedule.set_active(service_enabled(TIMER_UNIT))
+
+    def _append_log(self, text: str):
+        buf = self.txt_log.get_buffer()
+        buf.insert(buf.get_end_iter(), text)
+
+    def _on_button(self, btn: Gtk.Button):
+        label = btn.get_label()
+        if label == "Quét nhanh":
+            self._start_scan([p for p in QUICK_SCAN_PATHS if os.path.isdir(p)])
+        elif label == "Quét toàn bộ":
+            dlg = Gtk.MessageDialog(
+                parent=self, message_type=Gtk.MessageType.WARNING,
+                text="Quét toàn bộ có thể mất hàng giờ", buttons=Gtk.ButtonsType.YES_NO)
+            dlg.format_secondary_text(
+                "Đã tự loại trừ /proc, /sys, /dev, /run, DB ClamAV,\n"
+                "Docker, snap, /media và phân vùng EFI. Tiếp tục?")
+            ok = dlg.run() == Gtk.ResponseType.YES
+            dlg.destroy()
+            if ok:
+                self._start_scan(["/"], full=True)
+        elif label == "Chọn thư mục…":
+            dialog = Gtk.FileChooserDialog(
+                title="Chọn thư mục cần quét", parent=self,
+                action=Gtk.FileChooserAction.SELECT_FOLDER)
+            dialog.add_buttons("Hủy", Gtk.ResponseType.CANCEL,
+                               "Quét", Gtk.ResponseType.OK)
+            if dialog.run() == Gtk.ResponseType.OK:
+                self._start_scan([dialog.get_filename()])
+            dialog.destroy()
+        elif label.startswith(("Bật", "Tắt")) and "real-time" in label:
+            self._toggle_realtime()
+        elif label == "Cách ly file nhiễm":
+            self._quarantine_found()
+        elif label == "Dừng quét":
+            if self.scan_proc:
+                self.scan_proc.terminate()
+                self.lbl_progress.set_text("Đã yêu cầu dừng…")
+
+    def _toggle_realtime(self):
+        if not clamav_installed():
+            self._append_log("\n[!] Cần cài gói 'clamav' trước khi bật real-time.\n")
+            return
+        helper = os.path.join(APP_DIR, "tools", "bytwx-ondaccess-setup")
+        action = "off" if onaccess_enabled() else "on"
+        if action == "on":
+            dlg = Gtk.MessageDialog(
+                parent=self, message_type=Gtk.MessageType.WARNING,
+                text="Bật real-time (clamonacc)?", buttons=Gtk.ButtonsType.YES_NO)
+            dlg.format_secondary_text(
+                "clamd chạy thường trực tốn ~300-400 MB RAM.\n"
+                "Phạm vi: CHỈ quét /home — chỉ PHÁT HIỆN, không chặn file.\n"
+                "Bạn chắc chắn muốn bật?")
+            ok = dlg.run() == Gtk.ResponseType.YES
+            dlg.destroy()
+            if not ok:
+                return
+        rc, out = run_cmd(["pkexec", helper, action])
+        self._append_log(f"\n[real-time] {out or ('thành công' if rc == 0 else 'thất bại')}\n")
+        self._refresh_scan_status()
+
+    def _on_schedule_toggled(self, chk: Gtk.CheckButton):
+        active = chk.get_active()
+        if active == service_enabled(TIMER_UNIT):
+            return  # trạng thái đã đúng, tránh pkexec không cần thiết
+        verb = "enable --now" if active else "disable --now"
+        rc, out = run_cmd(["pkexec", "systemctl"] + verb.split() + [TIMER_UNIT])
+        if rc != 0:
+            self._append_log(f"\n[lịch quét] {out or 'thất bại'}\n")
+        else:
+            self._append_log(
+                f"\n[lịch quét] {'BẬT' if active else 'TẮT'} — "
+                "quét /home lúc 03:00 Chủ nhật, chỉ phát hiện + thông báo "
+                "(không tự cách ly khi không có người xem).\n")
+        self._refresh_scan_status()
+
+    def _start_scan(self, paths: list[str], full: bool = False):
+        if self.scanning:
+            self._append_log("\n[!] Đang có lần quét khác chạy.\n")
+            return
+        if not clamav_installed():
+            self._append_log("\n[!] Cần cài gói 'clamav' trước khi quét.\n")
+            return
+        if not paths:
+            self._append_log("\n[!] Không có thư mục nào để quét.\n")
+            return
+        cmd, note = build_scan_cmd(paths, full)
+        self.found_paths = []
+        self.btn_quarantine.set_sensitive(False)
+        self.scanning = True
+        self._set_scan_ui(locked=True)
+        self._append_log(f"\n=== Bắt đầu quét: {' '.join(paths)} ===\n({note})\n")
+        threading.Thread(target=self._scan_worker, args=(cmd, note), daemon=True).start()
+
+    def _scan_worker(self, cmd: list[str], note: str):
+        def ui(fn, *a):
+            GLib.idle_add(fn, *a)
+
+        ui(self._append_log, f"(chế độ: {note})\n")
+        summary = "Quét không hoàn tất."
+        try:
+            self.scan_proc = subprocess.Popen(
+                cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                text=True, errors="replace")
+            files = 0
+            infected = 0
+            assert self.scan_proc.stdout is not None
+            for line in self.scan_proc.stdout:
+                if line.endswith(": OK\n"):
+                    files += 1
+                    if files % 50 == 0:
+                        ui(self.lbl_progress.set_text, f"Đang quét… {files} file")
+                elif "FOUND" in line:
+                    infected += 1
+                    path = line.split(":", 1)[0].strip()
+                    if path not in self.found_paths:
+                        self.found_paths.append(path)
+                    ui(self._append_log, f"⚠ {line.strip()}\n")
+                elif line.strip():
+                    s = line.strip()
+                    if (s.startswith("---") or s.startswith("Infected") or
+                            s.startswith("Scanned") or s.startswith("Skipped") or
+                            s.startswith("Time") or s.startswith("Start Date") or
+                            "Warning" in s or "Error" in s):
+                        ui(self._append_log, line)
+            rc = self.scan_proc.wait()
+            summary = (f"Hoàn tất (mã {rc}). Đã quét ~{files} file, "
+                       f"{infected} file đáng ngờ.")
+            ui(self._append_log, f"\n=== {summary} ===\n")
+            if infected:
+                ui(self.lbl_progress.set_text,
+                   f"⚠ {infected} file đáng ngờ — nhấn 'Cách ly file nhiễm'.")
+                ui(self.btn_quarantine.set_sensitive, True)
+            else:
+                ui(self.lbl_progress.set_text,
+                   "Sạch bọ ✓ — " + summary if rc == 0 else summary)
+        except Exception as exc:
+            summary = f"Lỗi khi quét: {exc}"
+            ui(self._append_log, f"\n[!] {summary}\n")
+            ui(self.lbl_progress.set_text, "Lỗi khi quét.")
+        finally:
+            append_history(summary)
+            self.scan_proc = None
+            ui(self._set_scan_ui, False)
+            ui(setattr, self, "scanning", False)
+
+    def _set_scan_ui(self, locked: bool):
+        self.btn_quick.set_sensitive(not locked)
+        self.btn_full.set_sensitive(not locked)
+        self.btn_custom.set_sensitive(not locked)
+        self.btn_cancel.set_sensitive(locked)
+
+    # ---------- Cách ly (từ kết quả quét) ----------
+
+    def _quarantine_found(self):
+        if not self.found_paths:
+            return
+        dlg = Gtk.MessageDialog(
+            parent=self, message_type=Gtk.MessageType.QUESTION,
+            text="Cách ly các file đáng ngờ?", buttons=Gtk.ButtonsType.YES_NO)
+        dlg.format_secondary_text(
+            f"{len(self.found_paths)} file sẽ được chuyển đến\n{QUAR_DIR}\n"
+            "và ghi lại vị trí gốc để có thể KHÔI PHỤC nếu là báo nhầm.")
+        ok = dlg.run() == Gtk.ResponseType.YES
+        dlg.destroy()
+        if not ok:
+            return
+        threading.Thread(target=self._quarantine_worker, daemon=True).start()
+
+    def _quarantine_worker(self):
+        def ui(fn, *a):
+            GLib.idle_add(fn, *a)
+
+        entries = load_quarantine_meta()
+        ok = 0
+        for path in list(self.found_paths):
+            try:
+                if not os.path.exists(path):
+                    ui(self._append_log, f"(đã biến mất, bỏ qua: {path})\n")
+                    continue
+                os.makedirs(QUAR_DIR, exist_ok=True)
+                stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+                dest = os.path.join(QUAR_DIR, f"{stamp}_{os.path.basename(path)}")
+                shutil.move(path, dest)          # shutil.move xử lý cả khác phân vùng
+                os.chmod(dest, 0o600)            # khoá quyền: chỉ chủ nhà đọc
+                entries.append({"original": path, "quarantined": dest,
+                                "date": stamp})
+                ok += 1
+                ui(self._append_log, f"🔒 Đã cách ly: {path}\n")
+            except PermissionError:
+                ui(self._append_log,
+                   f"[!] Không đủ quyền cách ly {path} — dùng bản CLI với pkexec.\n")
+            except Exception as exc:
+                ui(self._append_log, f"[!] Lỗi cách ly {path}: {exc}\n")
+        save_quarantine_meta(entries)
+        self.found_paths = []
+        ui(self.btn_quarantine.set_sensitive, False)
+        ui(self._refresh_quarantine_list)
+        ui(self.lbl_progress.set_text, f"Đã cách ly {ok} file. Xem tab 'Cách ly'.")
+
+    # ---------- Tab 2: Cách ly ----------
+
+    def _make_quarantine_tab(self) -> Gtk.Widget:
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8,
+                      border_width=12)
+        lbl = Gtk.Label(xalign=0,
+                        label="File đã cách ly (giữ lại để khôi phục nếu là báo nhầm).")
+        box.pack_start(lbl, False, False, 0)
+
+        scroll = Gtk.ScrolledWindow()
+        scroll.set_vexpand(True)
+        self.store_quar = Gtk.ListStore(str, str)          # vị trí gốc, ngày
+        tree = Gtk.TreeView(model=self.store_quar)
+        for i, title in enumerate(("Vị trí gốc", "Ngày cách ly")):
+            cell = Gtk.CellRendererText()
+            col = Gtk.TreeViewColumn(title, cell, text=i)
+            col.set_resizable(True)
+            tree.append_column(col)
+        tree.get_selection().set_mode(Gtk.SelectionMode.SINGLE)
+        self._quar_tree = tree
+        scroll.add(tree)
+        box.pack_start(scroll, True, True, 0)
+
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        btn_restore = Gtk.Button(label="Khôi phục về vị trí gốc")
+        btn_delete = Gtk.Button(label="Xóa vĩnh viễn")
+        btn_restore.connect("clicked", lambda _b: self._quar_restore())
+        btn_delete.connect("clicked", lambda _b: self._quar_delete())
+        row.pack_start(btn_restore, False, False, 0)
+        row.pack_start(btn_delete, False, False, 0)
+        box.pack_start(row, False, False, 0)
+
+        self.lbl_quar = Gtk.Label(xalign=0)
+        box.pack_start(self.lbl_quar, False, False, 0)
+        self._refresh_quarantine_list()
+        return box
+
+    def _refresh_quarantine_list(self):
+        self.store_quar.clear()
+        entries = load_quarantine_meta()
+        for e in entries:
+            self.store_quar.append([e.get("original", "?"), e.get("date", "?")])
+        self.lbl_quar.set_text(f"Đang cách ly: {len(entries)} file")
+
+    def _selected_quar_index(self) -> int:
+        sel = self.store_quar.get_iter_first()
+        idx = 0
+        rowsel = self._quar_tree.get_selection().get_selected()
+        if rowsel[1] is None:
+            return -1
+        target = self.store_quar.get_path(rowsel[1]).get_indices()[0]
+        while sel:
+            if self.store_quar.get_path(sel).get_indices()[0] == target:
+                return idx
+            sel = self.store_quar.iter_next(sel)
+            idx += 1
+        return -1
+
+    def _quar_restore(self):
+        entries = load_quarantine_meta()
+        idx = self._selected_quar_index()
+        if idx < 0 or idx >= len(entries):
+            return
+        e = entries.pop(idx)
+        try:
+            os.makedirs(os.path.dirname(e["original"]), exist_ok=True)
+            shutil.move(e["quarantined"], e["original"])
+            save_quarantine_meta(entries)
+            self._append_log_quar(f"↩ Đã khôi phục: {e['original']}")
+        except Exception as exc:
+            # trả entry về danh sách nếu khôi phục thất bại
+            entries.insert(idx, e)
+            save_quarantine_meta(entries)
+            self._append_log_quar(f"[!] Khôi phục thất bại: {exc}")
+        self._refresh_quarantine_list()
+
+    def _quar_delete(self):
+        entries = load_quarantine_meta()
+        idx = self._selected_quar_index()
+        if idx < 0 or idx >= len(entries):
+            return
+        e = entries.pop(idx)
+        dlg = Gtk.MessageDialog(parent=self, message_type=Gtk.MessageType.WARNING,
+                                text="Xóa vĩnh viễn file này?",
+                                buttons=Gtk.ButtonsType.YES_NO)
+        dlg.format_secondary_text(e["original"] +
+                                  "\nKhông thể hoàn tác sau khi xóa!")
+        ok = dlg.run() == Gtk.ResponseType.YES
+        dlg.destroy()
+        if not ok:
+            entries.insert(idx, e)
+            save_quarantine_meta(entries)
+            return
+        try:
+            os.remove(e["quarantined"])
+        except OSError:
+            pass
+        save_quarantine_meta(entries)
+        self._refresh_quarantine_list()
+
+    def _append_log_quar(self, text: str):
+        # log chung của tab Quét để mọi thao tác đều truy vết được
+        self._append_log(text + "\n")
+
+    # ---------- Tab 3: Tường lửa ----------
+
+    def _make_firewall_tab(self) -> Gtk.Widget:
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10,
+                      border_width=12)
+        self.lbl_fw = Gtk.Label(xalign=0)
+        box.pack_start(self.lbl_fw, False, False, 0)
+
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        btn_on = Gtk.Button(label="Bật tường lửa")
+        btn_off = Gtk.Button(label="Tắt tường lửa")
+        btn_status = Gtk.Button(label="Xem quy tắc (ufw status)")
+        for b in (btn_on, btn_off, btn_status):
+            row.pack_start(b, False, False, 0)
+        btn_on.connect("clicked", lambda _b: self._ufw("enable"))
+        btn_off.connect("clicked", lambda _b: self._ufw("disable"))
+        btn_status.connect("clicked", lambda _b: self._ufw("status verbose"))
+        box.pack_start(row, False, False, 0)
+
+        scroll = Gtk.ScrolledWindow()
+        scroll.set_vexpand(True)
+        self.txt_fw = Gtk.TextView(editable=False)
+        self.txt_fw.set_monospace(True)
+        scroll.add(self.txt_fw)
+        box.pack_start(scroll, True, True, 0)
+
+        self._refresh_fw()
+        return box
+
+    def _refresh_fw(self):
+        if not shutil.which("ufw"):
+            self.lbl_fw.set_text("ufw: ✗ chưa cài (cần gói 'ufw')")
+            return
+        on = service_active("ufw")
+        self.lbl_fw.set_text("ufw: ĐANG BẬT" if on else "ufw: ĐANG TẮT")
+
+    def _ufw(self, args: str):
+        rc, out = run_cmd(["pkexec", "ufw"] + args.split())
+        buf = self.txt_fw.get_buffer()
+        buf.set_text(out or ("thành công" if rc == 0 else "thất bại"))
+        self._refresh_fw()
+
+    # ---------- Tab 4: AppArmor ----------
+
+    def _make_apparmor_tab(self) -> Gtk.Widget:
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10,
+                      border_width=12)
+        self.lbl_aa = Gtk.Label(xalign=0)
+        box.pack_start(self.lbl_aa, False, False, 0)
+
+        scroll = Gtk.ScrolledWindow()
+        scroll.set_vexpand(True)
+        self.txt_aa = Gtk.TextView(editable=False)
+        self.txt_aa.set_monospace(True)
+        scroll.add(self.txt_aa)
+        box.pack_start(scroll, True, True, 0)
+
+        self._refresh_aa()
+        return box
+
+    def _refresh_aa(self):
+        on = service_active("apparmor")
+        profiles_file = "/sys/kernel/security/apparmor/profiles"
+        count = "—"
+        detail = ""
+        try:
+            with open(profiles_file, encoding="utf-8") as fh:
+                lines = [l for l in fh.read().splitlines() if l.strip()]
+                count = str(len(lines))
+                detail = "\n".join(sorted(l.split("(", 1)[0].strip()
+                                          for l in lines)[:50])
+        except (OSError, PermissionError):
+            detail = "(không đọc được danh sách profile — cần quyền root)"
+        self.lbl_aa.set_text(f"AppArmor: {'ĐANG BẬT' if on else 'ĐANG TẮT'} — {count} profile")
+        self.txt_aa.get_buffer().set_text(detail)
+
+
+if __name__ == "__main__":
+    SecurityApp()
+    Gtk.main()

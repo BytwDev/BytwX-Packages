@@ -1,0 +1,8 @@
+[Unit]
+Description=BytwX Security — quét /home định kỳ (chỉ phát hiện + thông báo)
+After=multi-user.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/bytwx-scan-cli
+NoNewPrivileges=true

@@ -1,0 +1,8 @@
+bytwx-security (0.2+bytwx1) adrien; urgency=medium
+
+  * Bản đầu tiên đóng gói: GUI 4 tab (Quét/Cách ly/Tường lửa/AppArmor)
+  * Quarantine + khôi phục qua metadata json; lịch quét hằng tuần (timer)
+  * USB auto-scan (udev), real-time on-access (clamonacc, chỉ /home)
+  * Selftest EICAR đi kèm: bytwx-security-selftest
+
+ -- Bytw <duonghoangkkirru138dz@gmail.com>  Tue, 22 Dec 2026 13:00:00 +0000

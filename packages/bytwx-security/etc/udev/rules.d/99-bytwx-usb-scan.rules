@@ -1,0 +1,4 @@
+# /etc/udev/rules.d/99-bytwx-usb-scan.rules
+# Kích hoạt bytwx-usb-scan@.service khi có USB storage chứa filesystem gắn vào.
+# Service tự đợi mount rồi quét — không quét khi chỉ là phân vùng lạ/đĩa trống.
+ACTION=="add", SUBSYSTEM=="block", ENV{ID_BUS}=="usb", ENV{ID_FS_USAGE}=="filesystem", TAG+="systemd", ENV{SYSTEMD_WANTS}="bytwx-usb-scan@%k.service"

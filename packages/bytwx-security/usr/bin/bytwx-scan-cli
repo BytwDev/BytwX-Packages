@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# language: bash · file: BytwX-Tools/security/tools/bytwx-scan-cli
+# Quét /home theo LỊCH (gọi bởi bytwx-quickscan.timer). Chỉ PHÁT HIỆN + thông báo,
+# KHÔNG tự cách ly khi không có người xem — chống quét nhầm là ưu tiên số 1.
+# Cũng chạy tay được: bytwx-scan-cli [thư-mục]
+
+set -u
+
+LOG=/var/log/bytwx-scan-cli.log
+CONF_DIR="$HOME/.config/bytwx-security"
+
+log()  { echo "$(date '+%F %T') $*" >> "$LOG" 2>/dev/null || true; }
+notify() { command -v notify-send >/dev/null 2>&1 && notify-send "BytwX Security" "$1" || true; }
+
+command -v clamscan >/dev/null 2>&1 || { log "clamscan chưa cài — bỏ qua"; exit 0; }
+
+TARGETS=("$@")
+if [ ${#TARGETS[@]} -eq 0 ]; then
+  TARGETS=(/home)
+fi
+
+# loại trừ chung: cache/thùng rác luôn bỏ (nhiễu, chậm), cộng config của người dùng
+EXCLUDES=(--exclude-dir '^(.cache|\.cache)(/|$)' --exclude-dir '^\.local/share/Trash(/|$)')
+if [ -f "$CONF_DIR/exclude-dirs.conf" ]; then
+  while IFS= read -r rx; do
+    [ -n "$rx" ] && EXCLUDES+=(--exclude-dir "$rx")
+  done < "$CONF_DIR/exclude-dirs.conf"
+fi
+if [ -f "$CONF_DIR/exclude-files.conf" ]; then
+  while IFS= read -r rx; do
+    [ -n "$rx" ] && EXCLUDES+=(--exclude "$rx")
+  done < "$CONF_DIR/exclude-files.conf"
+fi
+
+for t in "${TARGETS[@]}"; do
+  [ -d "$t" ] || continue
+  log "Bắt đầu quét định kỳ: $t"
+  OUT=$(clamscan -r -i --max-filesize=200M --max-scansize=800M \
+        "${EXCLUDES[@]}" "$t" 2>/dev/null || true)
+  INFECTED="$(printf '%s\n' "$OUT" | grep -c 'FOUND' || true)"
+  INFECTED="${INFECTED:-0}"
+  if [ "$INFECTED" -gt 0 ]; then
+    printf '%s\n' "$OUT" | grep 'FOUND' >> "$LOG" 2>/dev/null || true
+    log "PHÁT HIỆN $INFECTED file đáng ngờ trong $t"
+    notify "⚠ Quét định kỳ: $INFECTED file đáng ngờ — mở BytwX Security để cách ly"
+  else
+    log "Sạch: $t"
+    notify "Quét định kỳ xong: an toàn ✓"
+  fi
+done

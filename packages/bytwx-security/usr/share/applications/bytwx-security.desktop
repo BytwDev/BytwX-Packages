@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=BytwX Security
+GenericName=Security Center
+Comment=Quét virus, tường lửa và trạng thái AppArmor của BytwX
+Comment[vi]=Trung tâm bảo mật BytwX: quét virus, tường lửa, AppArmor
+Exec=bytwx-security
+Icon=security-high
+Terminal=false
+Categories=System;Security;X-XFCE;
+Keywords=bytwx;antivirus;virus;quét;tường lửa;firewall;apparmor;security;
+StartupNotify=true

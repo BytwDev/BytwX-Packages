@@ -1,0 +1,21 @@
+Source: bytwx-security
+Section: utils
+Priority: optional
+Maintainer: Bytw <duonghoangkkirru138dz@gmail.com>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.6.2
+
+Package: bytwx-security
+Architecture: all
+Depends: clamav,
+         ufw,
+         apparmor,
+         python3-gi,
+         gir1.2-gtk-3.0,
+         libnotify-bin,
+         ${misc:Depends}
+Recommends: clamav-daemon
+Description: BytwX Security — trung tâm bảo mật (quét ClamAV, firewall, AppArmor)
+ GUI quét virus chống quét nhầm (loại trừ mặc định + cấu hình regex),
+ cách ly/khôi phục file, quét /home định kỳ qua systemd timer,
+ tự quét USB khi cắm qua udev, real-time on-access (chỉ /home, chỉ phát hiện).

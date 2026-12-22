@@ -32,7 +32,9 @@ jobs:
         run: |
           set -euo pipefail
           changed_names() {
-            if [ "${{ github.event_name }}" = "push" ]; then
+            # push TAG => bỏ qua diff (trả rỗng) để dưới dưới rơi vào "build tất cả"
+            # — Release phải chứa ĐỦ .deb của mọi gói
+            if [ "${{ github.event_name }}" = "push" ] && [[ "${{ github.ref }}" != refs/tags/* ]]; then
               BEFORE="${{ github.event.before }}"
               if [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ] \
                  && git rev-parse -q --verify "${BEFORE}^{commit}" >/dev/null 2>&1; then
@@ -47,8 +49,8 @@ jobs:
               [ -f "${d}debian/control" ] && basename "$d" || true
             done
           }
-          # Ưu tiên gói vừa thay đổi; nếu trống (push đầu tiên / workflow_dispatch /
-          # chỉ sửa file ngoài packages/) => build tất cả gói
+          # Ưu tiên gói vừa thay đổi; nếu trống (push đầu tiên / push TAG /
+          # workflow_dispatch / chỉ sửa file ngoài packages/) => build tất cả gói
           CANDIDATES="$(changed_names || true)"
           [ -n "$CANDIDATES" ] || CANDIDATES="$(all_names || true)"
           # Chỉ giữ gói hợp lệ (có debian/control) — loại ".gitkeep" và thư mục dở dang.

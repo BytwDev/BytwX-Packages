@@ -1,0 +1,12 @@
+# /etc/systemd/system/bytwx-usb-scan@.service
+# Template instance cho mỗi thiết bị USB (%i = kernel name, vd sdb1).
+# sleep 5: đợi udisks mount xong rồi mới quét; oneshot nên không chặn boot.
+[Unit]
+Description=BytwX Security — quét USB %i
+After=multi-user.target
+
+[Service]
+Type=oneshot
+ExecStartPre=/bin/sleep 5
+ExecStart=/usr/bin/bytwx-usb-scan
+NoNewPrivileges=true

@@ -1,0 +1,11 @@
+#!/bin/sh
+# postinst — nạp lại udev + systemd sau khi cài rule/service của BytwX Security
+set -e
+
+if command -v udevadm >/dev/null 2>&1; then
+    udevadm control --reload 2>/dev/null || true
+fi
+systemctl daemon-reload 2>/dev/null || true
+# KHÔNG tự enable timer/real-time — người dùng bật trong app (nguyên tắc RAM trước)
+
+#DEBHELPER#
