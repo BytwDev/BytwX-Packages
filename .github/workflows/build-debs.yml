@@ -1,6 +1,8 @@
 # language: yaml · file: .github/workflows/build-debs.yml · target: GitHub Actions (ubuntu-latest)
-# CI của BytwX-Packages: chỉ build lại đúng gói có file thay đổi, .deb lên Artifact;
-# khi đẩy tag v* thì gắn .deb vào GitHub Release (BytwX-OS sẽ tải từ đây).
+# CI của BytwX-Packages: build lại đúng gói có file thay đổi (so bằng git diff thuần —
+# không dùng dorny/paths-filter để tránh nhầm output), .deb lên Artifact;
+# khi đẩy tag v* thì gắn .deb vào GitHub Release cho BytwX-OS tải qua fetch-custom-debs.sh.
+# Chạy thủ công (workflow_dispatch) => build toàn bộ gói có debian/control.
 
 name: Build .deb packages
 
@@ -15,38 +17,44 @@ permissions:
 
 jobs:
   detect:
-    name: Xác định gói thay đổi
+    name: Xác định gói cần build
     runs-on: ubuntu-latest
     outputs:
       packages: ${{ steps.set.outputs.packages }}
     steps:
-      - name: Lấy mã nguồn
+      - name: Lấy mã nguồn (đủ lịch sử để git diff)
         uses: actions/checkout@v4
-
-      - name: Lọc file thay đổi
-        id: filter
-        uses: dorny/paths-filter@v3
         with:
-          filters: |
-            packages:
-              - 'packages/**'
+          fetch-depth: 0
 
       - name: Rút danh sách gói
         id: set
         run: |
-          if [ "${{ steps.filter.outputs.packages }}" = "true" ]; then
-            PKGS=$(printf '%s\n' "${{ steps.filter.outputs.changes }}" \
-              | cut -d/ -f2 | sort -u | grep -v '^$' \
-              | jq -R -s -c 'split("\n") | map(select(length > 0))')
-          else
-            PKGS="[]"
+          set -euo pipefail
+          list_all() {
+            for d in packages/*/; do
+              [ -f "${d}debian/control" ] && basename "$d" || true
+            done
+          }
+          CHANGED=""
+          if [ "${{ github.event_name }}" = "push" ]; then
+            BEFORE="${{ github.event.before }}"
+            if [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ] \
+               && git rev-parse -q --verify "${BEFORE}^{commit}" >/dev/null 2>&1; then
+              CHANGED="$(git diff --name-only "$BEFORE" HEAD \
+                | grep '^packages/' | cut -d/ -f2 | sort -u || true)"
+            fi
           fi
-          echo "packages=$PKGS" >> "$GITHUB_OUTPUT"
+          # push đầu tiên, workflow_dispatch, hoặc diff rỗng => build tất cả gói
+          PKGS="$(printf '%s\n' "$CHANGED" | grep -v '^$' || true)"
+          [ -n "$PKGS" ] || PKGS="$(list_all)"
+          JSON="$(printf '%s\n' "$PKGS" | grep -v '^$' | jq -R -s -c 'split("\n") | map(select(length > 0))')"
+          echo "packages=$JSON" >> "$GITHUB_OUTPUT"
 
   build:
     name: Build ${{ matrix.package }}
     needs: detect
-    if: needs.detect.outputs.packages != '[]'
+    if: needs.detect.outputs.packages != '[]' && needs.detect.outputs.packages != ''
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
