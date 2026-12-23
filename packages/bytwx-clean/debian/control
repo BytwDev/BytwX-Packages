@@ -1,0 +1,22 @@
+Source: bytwx-clean
+Section: utils
+Priority: optional
+Maintainer: Bytw <duonghoangkkirru138dz@gmail.com>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.6.2
+
+Package: bytwx-clean
+Architecture: all
+Depends: python3,
+         python3-gi,
+         gir1.2-gtk-3.0,
+         pkexec | policykit-1,
+         apt,
+         systemd,
+         coreutils,
+         findutils,
+         ${misc:Depends}
+Description: BytwX Clean — dọn rác hệ thống 1 chạm
+ Ứng dụng GTK3 (kèm chế độ CLI `sudo bytwx-clean --cli`) dọn APT cache,
+ gói thừa + kernel cũ (autoremove), log journald quá hạn, thumbnail cache,
+ và rác trong /tmp, /var/tmp — an toàn, không đụng dữ liệu cá nhân.

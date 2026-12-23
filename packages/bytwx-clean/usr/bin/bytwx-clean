@@ -1,0 +1,156 @@
+#!/usr/bin/env python3
+# language: Python 3 (PyGObject GTK3) · file: BytwX-Tools/bytwx-clean/bytwx-clean
+# BytwX Clean — dọn rác 1 chạm: APT cache, gói thừa (autoremove), kernel cũ (đi kèm autoremove),
+# log journald quá hạn, thumbnail cache, rác /tmp & /var/tmp cũ.
+# GUI: bytwx-clean     CLI (root): sudo bytwx-clean --cli
+import os
+import shutil
+import subprocess
+import sys
+import threading
+
+# (id, tiêu đề, mô tả, script root)
+ITEMS = [
+    ("apt_cache", "APT cache",
+     "Xóa các gói .deb đã tải trong /var/cache/apt/archives",
+     "apt-get clean; rm -rf /var/cache/apt/archives/*.deb /var/cache/apt/archives/partial/* 2>/dev/null || true"),
+    ("autoremove", "Gói thừa + kernel cũ",
+     "apt-get autoremove --purge: gỡ gói không còn dùng và kernel cũ (giữ kernel đang chạy)",
+     "DEBIAN_FRONTEND=noninteractive apt-get autoremove -y --purge"),
+    ("journal", "Log journald quá hạn",
+     "Giữ tối đa 100 MB và 14 ngày gần nhất (đỡ ghi rác ổ SSD)",
+     "journalctl --vacuum-size=100M >/dev/null 2>&1 || true; journalctl --vacuum-time=14d >/dev/null 2>&1 || true"),
+    ("thumbnails", "Thumbnail cache",
+     "Xóa ảnh thu nhỏ trong ~/.cache/thumbnails của mọi người dùng",
+     "rm -rf /home/*/.cache/thumbnails/* /root/.cache/thumbnails/* /home/*/.thumbnails/* 2>/dev/null || true"),
+    ("tmp", "Rác thư mục tạm",
+     "Xóa mục cũ hơn 7 ngày trong /tmp và /var/tmp (bỏ qua thư mục hệ thống)",
+     "find /tmp /var/tmp -mindepth 1 -maxdepth 1 -mtime +7 ! -name 'systemd-*' ! -name '.X*' ! -name '.ICE*' ! -name 'snap-private-tmp' -exec rm -rf -- {} + 2>/dev/null || true"),
+]
+
+
+def run_root(script: str, timeout: int = 1800) -> tuple[int, str]:
+    try:
+        p = subprocess.run(["pkexec", "bash", "-c", script],
+                           capture_output=True, text=True, timeout=timeout)
+        return p.returncode, (p.stdout + p.stderr).strip()
+    except FileNotFoundError:
+        return 127, "Không tìm thấy pkexec"
+    except Exception as exc:
+        return 1, str(exc)
+
+
+def cli_mode() -> int:
+    if os.geteuid() != 0:
+        print("CLI cần quyền root. Chạy: sudo bytwx-clean --cli")
+        return 1
+    print(f"BytwX Clean (CLI) — {len(ITEMS)} mục:")
+    for _id, title, _desc, script in ITEMS:
+        print(f"\n== {title}")
+        rc = subprocess.call(["bash", "-c", script])
+        print(f"[mã thoát {rc}]")
+    subprocess.call(["df", "-h", "/"])
+    return 0
+
+
+def gui_mode() -> int:
+    import gi
+    gi.require_version("Gtk", "3.0")
+    from gi.repository import Gdk, GLib, Gtk
+
+    css = b"""
+    window, box, label { background-color: #17181c; color: #e6e6e6; }
+    button { background-image: none; background-color: #24262c; color: #e6e6e6;
+             border: 1px solid #3a3d46; border-radius: 6px; padding: 6px 14px; box-shadow: none; }
+    button:hover { background-color: #2f323a; }
+    button:disabled { color: #6b6e76; background-color: #1d1f23; }
+    textview, textview text { background-color: #101115; color: #d7d9de; }
+    scrolledwindow { border: 1px solid #2b2d34; }
+    checkbutton { color: #e6e6e6; }
+    """
+
+    class CleanApp(Gtk.Window):
+        def __init__(self):
+            super().__init__(title="BytwX Clean — Dọn rác 1 chạm")
+            self.set_default_size(760, 520)
+            self.set_border_width(12)
+            provider = Gtk.CssProvider()
+            provider.load_from_data(css)
+            screen = Gdk.Screen.get_default()
+            if screen is not None:
+                Gtk.StyleContext.add_provider_for_screen(
+                    screen, provider, Gtk.STYLE_PROVIDER_PRIORITY_USER)
+            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+            self.add(box)
+            title = Gtk.Label(xalign=0, label="Chọn mục cần dọn (an toàn — không đụng dữ liệu cá nhân):")
+            box.pack_start(title, False, False, 0)
+            self.checks = []
+            for item in ITEMS:
+                chk = Gtk.CheckButton(label=f"{item[1]} — {item[2]}")
+                chk.set_active(True)
+                self.checks.append((chk, item))
+                box.pack_start(chk, False, False, 0)
+            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+            self.btn_run = Gtk.Button(label="Dọn ngay")
+            self.btn_run.connect("clicked", lambda _b: self.run_selected())
+            row.pack_start(self.btn_run, False, False, 0)
+            self.lbl = Gtk.Label(xalign=0, label="Sẵn sàng.")
+            row.pack_start(self.lbl, True, True, 0)
+            box.pack_start(row, False, False, 0)
+            scroll = Gtk.ScrolledWindow()
+            scroll.set_vexpand(True)
+            self.tv = Gtk.TextView(editable=False, monospace=True,
+                                   wrap_mode=Gtk.WrapMode.WORD_CHAR)
+            scroll.add(self.tv)
+            box.pack_start(scroll, True, True, 0)
+            self.connect("destroy", Gtk.main_quit)
+            self.show_all()
+
+        def append(self, text: str):
+            buf = self.tv.get_buffer()
+            buf.insert(buf.get_end_iter(), text)
+
+        def run_selected(self):
+            selected = [item for chk, item in self.checks if chk.get_active()]
+            if not selected:
+                self.lbl.set_text("Chưa chọn mục nào.")
+                return
+            self.btn_run.set_sensitive(False)
+            self.lbl.set_text("Đang dọn… (cần quyền quản trị qua pkexec)")
+
+            def worker():
+                def ui(fn, *a):
+                    GLib.idle_add(fn, *a)
+
+                try:
+                    before = subprocess.run(["df", "-h", "/"], capture_output=True,
+                                            text=True).stdout.strip().splitlines()
+                    ui(self.append, "Dung lượng trước:\n" + "\n".join(before) + "\n\n")
+                except Exception:
+                    pass
+                for item in selected:
+                    ui(self.append, f"== {item[1]}\n")
+                    rc, out = run_root(item[3])
+                    if out:
+                        ui(self.append, out[:4000] + "\n")
+                    ui(self.append, f"[mã thoát {rc}]\n\n")
+                try:
+                    after = subprocess.run(["df", "-h", "/"], capture_output=True,
+                                           text=True).stdout.strip().splitlines()
+                    ui(self.append, "Dung lượng sau:\n" + "\n".join(after) + "\n")
+                except Exception:
+                    pass
+                ui(self.btn_run.set_sensitive, True)
+                ui(self.lbl.set_text, "Hoàn tất ✓")
+
+            threading.Thread(target=worker, daemon=True).start()
+
+    CleanApp()
+    Gtk.main()
+    return 0
+
+
+if __name__ == "__main__":
+    if "--cli" in sys.argv[1:]:
+        sys.exit(cli_mode())
+    sys.exit(gui_mode())

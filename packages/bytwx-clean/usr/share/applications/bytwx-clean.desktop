@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=BytwX Clean
+GenericName=System Cleaner
+Comment=Dọn rác 1 chạm: APT cache, gói thừa, kernel cũ, log journald, thumbnail, /tmp
+Comment[vi]=Dọn rác 1 chạm: APT cache, gói thừa, kernel cũ, log, thumbnail, thư mục tạm
+Exec=bytwx-clean
+Icon=bytwx-logo
+Terminal=false
+Categories=System;Utility;X-XFCE;
+Keywords=bytwx;clean;dọn rác;cache;journal;kernel;thumbnail;
+StartupNotify=true

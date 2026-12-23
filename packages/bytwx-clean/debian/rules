@@ -1,0 +1,10 @@
+#!/usr/bin/make -f
+# language: make · file: BytwX-Packages/packages/bytwx-clean/debian/rules
+# Ghi chú: git trên Windows không giữ bit +x — chmod lại script trong /usr/bin.
+
+%:
+	dh $@
+
+override_dh_fixperms:
+	dh_fixperms
+	chmod +x debian/bytwx-clean/usr/bin/bytwx-clean

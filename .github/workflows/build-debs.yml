@@ -105,6 +105,8 @@ jobs:
         run: |
           cd "packages/${{ matrix.package }}"
           [ -f debian/control ] || exit 0
+          # Git trên Windows không giữ bit +x — bảo đảm rules/postinst chạy được trên runner Linux
+          chmod +x debian/rules debian/postinst debian/prerm debian/postrm 2>/dev/null || true
           dpkg-buildpackage -us -uc --no-sign
           mkdir -p "$GITHUB_WORKSPACE/out"
           mv ../*.deb "$GITHUB_WORKSPACE/out/"

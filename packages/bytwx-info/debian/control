@@ -1,0 +1,21 @@
+Source: bytwx-info
+Section: utils
+Priority: optional
+Maintainer: Bytw <duonghoangkkirru138dz@gmail.com>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.6.2
+
+Package: bytwx-info
+Architecture: all
+Depends: bash,
+         coreutils,
+         procps,
+         util-linux,
+         gawk | mawk,
+         hostname,
+         ${misc:Depends}
+Recommends: zram-tools
+Description: BytwX Info — thông tin hệ thống trong terminal
+ Hiển thị logo BytwX cùng tên hệ điều hành, kernel, uptime, CPU, RAM,
+ swap/zram, swappiness, dung lượng ổ đĩa /, IP nội bộ và desktop.
+ Chạy: bytwx-info (hoặc bytwx-info --pause khi mở từ menu).

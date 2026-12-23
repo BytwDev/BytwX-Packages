@@ -66,9 +66,22 @@ sync_file() {
 sync_file "bytwx-center/bytwx-center"             "packages/bytwx-center/usr/bin/bytwx-center" 0755
 sync_file "bytwx-center/data/bytwx-center.desktop" "packages/bytwx-center/usr/share/applications/bytwx-center.desktop"
 
+# --- bytwx-clean ---
+sync_file "bytwx-clean/bytwx-clean"               "packages/bytwx-clean/usr/bin/bytwx-clean" 0755
+sync_file "bytwx-clean/data/bytwx-clean.desktop"  "packages/bytwx-clean/usr/share/applications/bytwx-clean.desktop"
+
+# --- bytwx-info ---
+sync_file "bytwx-info/bytwx-info"                 "packages/bytwx-info/usr/bin/bytwx-info" 0755
+sync_file "bytwx-info/data/bytwx-info.desktop"    "packages/bytwx-info/usr/share/applications/bytwx-info.desktop"
+
+# --- bytwx-firstboot ---
+sync_file "bytwx-firstboot/bytwx-firstboot"                       "packages/bytwx-firstboot/usr/bin/bytwx-firstboot" 0755
+sync_file "bytwx-firstboot/data/bytwx-firstboot.desktop"          "packages/bytwx-firstboot/usr/share/applications/bytwx-firstboot.desktop"
+sync_file "bytwx-firstboot/data/bytwx-firstboot-autostart.desktop" "packages/bytwx-firstboot/etc/xdg/autostart/bytwx-firstboot.desktop"
+
 # --- bytwx-security ---
 sync_file "security/bytwx-security" "packages/bytwx-security/usr/bin/bytwx-security" 0755
-for f in bytwx-ondaccess-setup bytwx-scan-cli bytwx-security-selftest bytwx-usb-scan; do
+for f in bytwx-ondaccess-setup bytwx-scan-cli bytwx-security-selftest bytwx-usb-scan bytwx-hardening-setup; do
   sync_file "security/tools/$f" "packages/bytwx-security/usr/bin/$f" 0755
 done
 sync_file "security/data/bytwx-security.desktop" "packages/bytwx-security/usr/share/applications/bytwx-security.desktop"

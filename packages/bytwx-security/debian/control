@@ -17,5 +17,6 @@ Depends: clamav,
 Recommends: clamav-daemon
 Description: BytwX Security — trung tâm bảo mật (quét ClamAV, firewall, AppArmor)
  GUI quét virus chống quét nhầm (loại trừ mặc định + cấu hình regex),
- cách ly/khôi phục file, quét /home định kỳ qua systemd timer,
- tự quét USB khi cắm qua udev, real-time on-access (chỉ /home, chỉ phát hiện).
+ cập nhật DB virus bằng freshclam, quét nhanh Downloads/USB, cách ly/khôi phục file,
+ quét /home định kỳ qua systemd timer, tự quét USB khi cắm qua udev,
+ real-time on-access (chỉ /home, chỉ phát hiện), tinh chỉnh sysctl bảo mật cơ bản.

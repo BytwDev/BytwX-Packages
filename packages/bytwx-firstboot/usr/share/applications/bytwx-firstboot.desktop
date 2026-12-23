@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=BytwX First Boot
+GenericName=Initial Setup
+Comment=Thiết lập ban đầu sau khi cài BytwX: tiếng Việt, bộ gõ, trình duyệt, codec, snapshot
+Comment[vi]=Thiết lập ban đầu sau khi cài BytwX: tiếng Việt, bộ gõ, trình duyệt, codec, snapshot
+Exec=bytwx-firstboot
+Icon=bytwx-logo
+Terminal=false
+Categories=System;Settings;X-XFCE;
+Keywords=bytwx;firstboot;setup;thiết lập;tiếng việt;fcitx;
+StartupNotify=true

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=BytwX First Boot
+Comment=Thiết lập ban đầu sau khi cài BytwX (chỉ hiện một lần, không hiện ở live USB)
+Exec=/usr/bin/bytwx-firstboot
+Icon=bytwx-logo
+Terminal=false
+OnlyShowIn=XFCE;
+X-GNOME-Autostart-enabled=true
+NoDisplay=false

@@ -1,0 +1,256 @@
+#!/usr/bin/env python3
+# language: Python 3 (PyGObject GTK3) · file: BytwX-Tools/bytwx-firstboot/bytwx-firstboot
+# BytwX First Boot — màn hình chào hiện MỘT LẦN sau khi cài BytwX lên máy thật (không hiện ở live USB).
+# Người dùng tick chọn những gì muốn thêm: tiếng Việt + bộ gõ, trình duyệt, codec media,
+# tắt Bluetooth, snapshot Timeshift đầu tiên, công cụ terminal. ISO vẫn gọn — tải theo nhu cầu.
+# Chạy tay: bytwx-firstboot --force
+import os
+import subprocess
+import sys
+import threading
+
+MARKER = os.path.expanduser("~/.config/bytwx-firstboot.done")
+
+OPTIONS = [
+    ("vi", "Tiếng Việt đầy đủ",
+     "language-pack-vi, font Noto + Noto Color Emoji, bộ gõ fcitx5-unikey, múi giờ Asia/Ho_Chi_Minh", True),
+    ("browser", "Trình duyệt web (Firefox)", "Cài Firefox nếu chưa có", False),
+    ("codecs", "Codec media", "mint-meta-codecs (hoặc ubuntu-restricted-extras): xem/nghe MP4, MP3, DVD...", False),
+    ("devtools", "Công cụ terminal cho dev",
+     "ripgrep, fd-find, bat, eza, bottom + prompt Starship (nếu kho có)", False),
+    ("nobt", "Tắt Bluetooth", "Tắt dịch vụ bluetooth để tiết kiệm RAM (bật lại được trong bytwx-center)", False),
+    ("snapshot", "Tạo snapshot Timeshift đầu tiên", "Điểm khôi phục đầu tiên sau khi cài (khuyến nghị)", True),
+]
+
+VI_SCRIPT = r"""
+set +e
+echo '== Cài gói tiếng Việt + bộ gõ...'
+apt-get update -y
+apt-get install -y language-pack-vi language-pack-gnome-vi fonts-noto fonts-noto-color-emoji \
+  fcitx5 fcitx5-unikey fcitx5-config-qt fcitx5-frontend-gtk3 fcitx5-frontend-gtk2 \
+  fcitx5-frontend-qt5 2>&1 | tail -n 20
+echo '== Múi giờ Asia/Ho_Chi_Minh...'
+ln -sf /usr/share/zoneinfo/Asia/Ho_Chi_Minh /etc/localtime
+echo 'Asia/Ho_Chi_Minh' > /etc/timezone
+# Locale tiếng Việt (nếu có locale-gen)
+if command -v locale-gen >/dev/null 2>&1; then
+  sed -i 's/^# *vi_VN.UTF-8/vi_VN.UTF-8/' /etc/locale.gen 2>/dev/null || true
+  locale-gen >/dev/null 2>&1 || true
+fi
+for u in $(awk -F: '$3 >= 1000 && $3 < 65000 {print $1}' /etc/passwd); do
+  h="$(getent passwd "$u" | cut -d: -f6)"
+  [ -d "$h" ] || continue
+  mkdir -p "$h/.config/fcitx5"
+  cat > "$h/.config/fcitx5/profile" <<'PROFILE'
+[Groups/0]
+Name=Default
+Default Layout=us
+DefaultIM=unikey
+
+[Groups/0/Items/0]
+Name=keyboard-us
+Layout=
+
+[Groups/0/Items/1]
+Name=unikey
+Layout=
+
+[GroupOrder]
+0=Default
+PROFILE
+  chown -R "$u:$u" "$h/.config/fcitx5"
+done
+echo '[OK] Tiếng Việt + fcitx5-unikey đã sẵn sàng (đăng xuất/đăng nhập lại để áp dụng).'
+"""
+
+
+def is_live_session() -> bool:
+    try:
+        with open("/proc/cmdline", encoding="utf-8", errors="replace") as fh:
+            cmdline = fh.read()
+        return any(tok in cmdline.split() for tok in
+                   ("boot=casper", "rd.live.image", "maybe-ubiquity"))
+    except OSError:
+        return False
+
+
+def run_root(script: str, log, timeout: int = 3600) -> int:
+    try:
+        p = subprocess.Popen(["pkexec", "bash", "-c", script],
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                             text=True, errors="replace")
+        assert p.stdout is not None
+        for line in p.stdout:
+            log(line)
+        return p.wait(timeout=timeout)
+    except Exception as exc:
+        log(f"[!] {exc}\n")
+        return 1
+
+
+def build_script(selected: set[str]) -> str:
+    parts = ["set +e"]
+    if "vi" in selected:
+        parts.append(VI_SCRIPT)
+    if "browser" in selected:
+        parts.append("echo '== Firefox...'; apt-get update -y; "
+                     "apt-get install -y firefox 2>&1 | tail -n 10")
+    if "codecs" in selected:
+        parts.append("echo '== Codec media...'; apt-get update -y; "
+                     "(apt-get install -y mint-meta-codecs || "
+                     "apt-get install -y ubuntu-restricted-extras) 2>&1 | tail -n 15")
+    if "devtools" in selected:
+        parts.append("echo '== Công cụ terminal...'; apt-get update -y; "
+                     "for p in ripgrep fd-find bat eza bottom starship; do "
+                     "apt-get install -y \"$p\" >/dev/null 2>&1 "
+                     "&& echo \"  + $p\" || echo \"  - bỏ qua $p (không có trong kho)\"; done")
+    if "nobt" in selected:
+        parts.append("echo '== Tắt Bluetooth...'; "
+                     "systemctl disable --now bluetooth.service 2>&1 || true")
+    if "snapshot" in selected:
+        parts.append("echo '== Snapshot Timeshift đầu tiên...'; "
+                     "if command -v timeshift >/dev/null 2>&1; then "
+                     "timeshift --create --comments 'BytwX First Boot' 2>&1 | tail -n 20; "
+                     "else echo '  (chưa có timeshift — bỏ qua)'; fi")
+    parts.append("echo '=== Hoàn tất thiết lập ban đầu ==='")
+    return "\n".join(parts)
+
+
+def main() -> int:
+    force = "--force" in sys.argv[1:]
+    if not force and is_live_session():
+        return 0
+    if not force and os.path.exists(MARKER):
+        return 0
+
+    try:
+        import gi
+        gi.require_version("Gtk", "3.0")
+        from gi.repository import Gdk, GLib, Gtk
+    except Exception as exc:
+        print(f"Không nạp được GTK: {exc}", file=sys.stderr)
+        return 1
+
+    css = b"""
+    window, dialog, box, label { background-color: #17181c; color: #e6e6e6; }
+    button { background-image: none; background-color: #24262c; color: #e6e6e6;
+             border: 1px solid #3a3d46; border-radius: 6px; padding: 6px 16px; box-shadow: none; }
+    button:hover { background-color: #2f323a; }
+    button:disabled { color: #6b6e76; background-color: #1d1f23; }
+    textview, textview text { background-color: #101115; color: #d7d9de; }
+    scrolledwindow { border: 1px solid #2b2d34; }
+    checkbutton { color: #e6e6e6; }
+    """
+
+    def mark_done():
+        try:
+            os.makedirs(os.path.dirname(MARKER), exist_ok=True)
+            with open(MARKER, "w", encoding="utf-8") as fh:
+                fh.write("done\n")
+        except OSError:
+            pass
+
+    class FirstBootApp(Gtk.Window):
+        def __init__(self):
+            super().__init__(title="Chào mừng đến với BytwX")
+            self.set_default_size(780, 560)
+            self.set_border_width(14)
+            provider = Gtk.CssProvider()
+            provider.load_from_data(css)
+            screen = Gdk.Screen.get_default()
+            if screen is not None:
+                Gtk.StyleContext.add_provider_for_screen(
+                    screen, provider, Gtk.STYLE_PROVIDER_PRIORITY_USER)
+            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+            self.add(box)
+
+            head = Gtk.Label(xalign=0)
+            head.set_markup("<span size='x-large' weight='bold'>Chào mừng đến với BytwX</span>")
+            box.pack_start(head, False, False, 0)
+            sub = Gtk.Label(xalign=0, label=(
+                "Chọn những thứ bạn muốn thêm ngay lúc này (có thể cài thêm sau trong "
+                "BytwX Center). Bấm 'Bắt đầu' để hoàn tất — màn hình này chỉ hiện một lần."))
+            sub.set_line_wrap(True)
+            box.pack_start(sub, False, False, 0)
+
+            self.checks = []
+            for key, title, desc, default in OPTIONS:
+                chk = Gtk.CheckButton(label=f"{title} — {desc}")
+                chk.set_active(default)
+                self.checks.append((chk, key))
+                box.pack_start(chk, False, False, 0)
+
+            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+            self.btn_start = Gtk.Button(label="Bắt đầu")
+            self.btn_skip = Gtk.Button(label="Bỏ qua")
+            self.btn_start.connect("clicked", lambda _b: self.start())
+            self.btn_skip.connect("clicked", lambda _b: self.skip())
+            row.pack_start(self.btn_start, False, False, 0)
+            row.pack_start(self.btn_skip, False, False, 0)
+            self.lbl = Gtk.Label(xalign=0, label="Sẵn sàng.")
+            row.pack_start(self.lbl, True, True, 0)
+            box.pack_start(row, False, False, 0)
+
+            scroll = Gtk.ScrolledWindow()
+            scroll.set_vexpand(True)
+            self.tv = Gtk.TextView(editable=False, monospace=True,
+                                   wrap_mode=Gtk.WrapMode.WORD_CHAR)
+            scroll.add(self.tv)
+            box.pack_start(scroll, True, True, 0)
+
+            self.connect("destroy", Gtk.main_quit)
+            self.show_all()
+
+        def append(self, text: str):
+            buf = self.tv.get_buffer()
+            buf.insert(buf.get_end_iter(), text)
+
+        def skip(self):
+            mark_done()
+            Gtk.main_quit()
+
+        def start(self):
+            selected = {key for chk, key in self.checks if chk.get_active()}
+            if not selected:
+                mark_done()
+                Gtk.main_quit()
+                return
+            self.btn_start.set_sensitive(False)
+            self.btn_skip.set_sensitive(False)
+            self.lbl.set_text("Đang thiết lập… cần quyền quản trị (pkexec) và mạng Internet.")
+            script = build_script(selected)
+
+            def worker():
+                def ui(fn, *a):
+                    GLib.idle_add(fn, *a)
+
+                ui(self.append, "=== BytwX First Boot ===\n")
+                rc = run_root(script, lambda line: ui(self.append, line))
+                ui(self.append, f"\n[mã thoát {rc}]\n")
+                try:
+                    mark_done()
+                except Exception:
+                    pass
+
+                def done():
+                    self.lbl.set_text("Hoàn tất ✓ — bạn có thể đóng cửa sổ này.")
+                    self.btn_start.set_label("Đóng")
+                    try:
+                        self.btn_start.disconnect_by_func(self.start)
+                    except Exception:
+                        pass
+                    self.btn_start.set_sensitive(True)
+                    self.btn_start.connect("clicked", lambda _b: Gtk.main_quit())
+                    self.btn_skip.set_sensitive(False)
+
+                ui(done)
+
+            threading.Thread(target=worker, daemon=True).start()
+
+    FirstBootApp()
+    Gtk.main()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,6 @@
+bytwx-firstboot (0.1+bytwx1) adrien; urgency=medium
+
+  * Bản đầu tiên: màn hình chào 1 lần sau khi cài — tiếng Việt + fcitx5-unikey,
+    trình duyệt, codec, công cụ terminal, tắt Bluetooth, snapshot Timeshift.
+
+ -- Bytw <duonghoangkkirru138dz@gmail.com>  Wed, 23 Dec 2026 10:10:00 +0000

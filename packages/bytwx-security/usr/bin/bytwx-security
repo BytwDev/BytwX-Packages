@@ -20,9 +20,88 @@ import threading
 import gi
 
 gi.require_version("Gtk", "3.0")
-from gi.repository import GLib, Gtk  # noqa: E402
+from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
 CLAM_DB_DIR = "/var/lib/clamav"
+SECURITY_SYSCTL = "/etc/sysctl.d/99-bytwx-security.conf"
+
+# CSS tông tối đơn sắc (xám than – trắng) đồng bộ với BytwX Center
+APP_CSS = b"""
+window, dialog, notebook, notebook > stack {
+  background-color: #17181c;
+  color: #e6e6e6;
+}
+notebook > header {
+  background-color: #111216;
+  border-bottom: 1px solid #2b2d34;
+}
+notebook > header tab {
+  color: #a8abb3;
+  padding: 7px 14px;
+  border: none;
+}
+notebook > header tab:checked {
+  color: #ffffff;
+  box-shadow: inset 0 -2px 0 #e6e6e6;
+}
+button {
+  background-image: none;
+  background-color: #24262c;
+  color: #e6e6e6;
+  border: 1px solid #3a3d46;
+  border-radius: 6px;
+  padding: 5px 12px;
+  box-shadow: none;
+  text-shadow: none;
+}
+button:hover { background-color: #2f323a; border-color: #5a5e69; }
+button:active, button:checked { background-color: #3a3d46; }
+button:disabled { color: #6b6e76; background-color: #1d1f23; }
+label { color: #e6e6e6; }
+textview, textview text {
+  background-color: #101115;
+  color: #d7d9de;
+  caret-color: #ffffff;
+}
+scrolledwindow { border: 1px solid #2b2d34; border-radius: 4px; }
+checkbutton { color: #e6e6e6; }
+"""
+
+
+def apply_css():
+    try:
+        provider = Gtk.CssProvider()
+        provider.load_from_data(APP_CSS)
+        screen = Gdk.Screen.get_default()
+        if screen is not None:
+            Gtk.StyleContext.add_provider_for_screen(
+                screen, provider, Gtk.STYLE_PROVIDER_PRIORITY_USER)
+    except Exception:
+        pass
+
+
+def usb_mounts() -> list[str]:
+    """Liệt kê mountpoint của thiết bị USB rời (removable) đang gắn."""
+    found: list[str] = []
+    rc, out = run_cmd(["lsblk", "-nrpo", "NAME,RM,MOUNTPOINT"])
+    if rc == 0:
+        for line in out.splitlines():
+            parts = line.split(None, 2)
+            if len(parts) == 3 and parts[1] == "1":
+                mp = parts[2].strip()
+                if mp and mp != "/" and os.path.isdir(mp):
+                    found.append(mp)
+    user = os.environ.get("USER") or os.environ.get("LOGNAME") or ""
+    for base in (os.path.join("/media", user), "/run/media/" + user, "/media", "/mnt"):
+        if base and os.path.isdir(base):
+            try:
+                for name in os.listdir(base):
+                    p = os.path.join(base, name)
+                    if os.path.ismount(p) and p not in found:
+                        found.append(p)
+            except OSError:
+                pass
+    return sorted(set(found))
 QUICK_SCAN_PATHS = [os.path.expanduser("~/Downloads"), os.path.expanduser("~/Desktop")]
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -144,9 +223,11 @@ def append_history(summary: str):
 class SecurityApp(Gtk.Window):
     def __init__(self):
         super().__init__(title="BytwX Security")
-        self.set_default_size(780, 560)
+        self.set_default_size(860, 600)
+        apply_css()
         self.scan_proc = None
         self.scanning = False
+        self.updating_db = False
         self.found_paths: list[str] = []
 
         notebook = Gtk.Notebook()
@@ -187,6 +268,18 @@ class SecurityApp(Gtk.Window):
             b.connect("clicked", self._on_button)
         box.pack_start(row_btn, False, False, 0)
 
+        # Hàng 2: cập nhật DB virus lần đầu + quét nhanh Downloads / USB
+        row_extra = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.btn_db = Gtk.Button(label="Cập nhật DB virus (freshclam)")
+        self.btn_db.connect("clicked", self._on_button)
+        self.btn_downloads = Gtk.Button(label="Quét Downloads")
+        self.btn_downloads.connect("clicked", self._on_button)
+        self.btn_usb = Gtk.Button(label="Quét USB")
+        self.btn_usb.connect("clicked", self._on_button)
+        for b in (self.btn_db, self.btn_downloads, self.btn_usb):
+            row_extra.pack_start(b, False, False, 0)
+        box.pack_start(row_extra, False, False, 0)
+
         self.chk_schedule = Gtk.CheckButton(
             label="Quét /home tự động hằng tuần (Chủ nhật 03:00)")
         self.chk_schedule.set_active(service_enabled(TIMER_UNIT))
@@ -209,10 +302,16 @@ class SecurityApp(Gtk.Window):
     def _refresh_scan_status(self):
         if clamav_installed():
             self.lbl_engine.set_text("Engine: ClamAV ✓ đã cài")
-            self.lbl_db.set_text(f"DB virus cập nhật: {db_updated_at()}")
+            has_db = bool(glob.glob(os.path.join(CLAM_DB_DIR, "*.cv[dd]")))
+            if has_db:
+                self.lbl_db.set_text(f"DB virus cập nhật: {db_updated_at()}")
+            else:
+                self.lbl_db.set_text("DB virus: ✗ CHƯA CÓ — bấm 'Cập nhật DB virus' lần đầu")
         else:
             self.lbl_engine.set_text("Engine: ✗ chưa cài (cần gói 'clamav')")
             self.lbl_db.set_text("DB virus: —")
+        if hasattr(self, "btn_db"):
+            self.btn_db.set_sensitive(not self.updating_db and clamav_installed())
         rt = onaccess_enabled()
         self.lbl_realtime.set_text(
             "Real-time: ĐANG BẬT (chỉ /home — chỉ PHÁT HIỆN, không chặn file)"
@@ -257,6 +356,67 @@ class SecurityApp(Gtk.Window):
             if self.scan_proc:
                 self.scan_proc.terminate()
                 self.lbl_progress.set_text("Đã yêu cầu dừng…")
+        elif label.startswith("Cập nhật DB virus"):
+            self._update_clam_db()
+        elif label == "Quét Downloads":
+            dl = os.path.expanduser("~/Downloads")
+            if os.path.isdir(dl):
+                self._start_scan([dl])
+            else:
+                self._append_log("\n[!] Không có thư mục ~/Downloads.\n")
+        elif label == "Quét USB":
+            mounts = usb_mounts()
+            if mounts:
+                self._start_scan(mounts)
+            else:
+                self._append_log("\n[!] Không tìm thấy USB đang gắn (cắm USB rồi thử lại).\n")
+
+    def _update_clam_db(self):
+        """Chạy freshclam lần đầu / cập nhật DB qua pkexec — KHÔNG bật clamd thường trực."""
+        if self.updating_db:
+            return
+        if not shutil.which("freshclam"):
+            self._append_log("\n[!] Chưa có lệnh 'freshclam' (cần gói clamav-freshclam).\n")
+            return
+        self.updating_db = True
+        self.btn_db.set_sensitive(False)
+        self.lbl_progress.set_text("Đang tải DB virus ClamAV (~200–300 MB)…")
+        self._append_log("\n=== Cập nhật DB ClamAV (freshclam) — lần đầu có thể mất vài phút ===\n")
+        self._append_log("Lưu ý: clamd/real-time vẫn TẮT — chỉ tải dữ liệu, không tốn RAM nền.\n")
+
+        def worker():
+            def ui(fn, *a):
+                GLib.idle_add(fn, *a)
+
+            rc = 1
+            try:
+                p = subprocess.Popen(
+                    ["pkexec", "freshclam", "--stdout"],
+                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                    text=True, errors="replace")
+                assert p.stdout is not None
+                for line in p.stdout:
+                    ui(self._append_log, line)
+                rc = p.wait()
+            except Exception as exc:
+                ui(self._append_log, f"[!] Lỗi chạy freshclam: {exc}\n")
+
+            def done():
+                self.updating_db = False
+                self._refresh_scan_status()
+                if rc == 0:
+                    self.lbl_progress.set_text("DB virus đã cập nhật ✓ — sẵn sàng quét.")
+                    self._append_log("\n=== freshclam xong — DB virus đã sẵn sàng ===\n")
+                else:
+                    self.lbl_progress.set_text(
+                        "freshclam chưa thành công — xem log (cần mạng; có thể do khóa tiến trình).")
+                    self._append_log(
+                        f"\n[!] freshclam mã thoát {rc}. Nếu báo lock file, thử:\n"
+                        "    sudo systemctl stop clamav-freshclam && sudo freshclam\n")
+
+            ui(done)
+
+        threading.Thread(target=worker, daemon=True).start()
 
     def _toggle_realtime(self):
         if not clamav_installed():
@@ -370,6 +530,11 @@ class SecurityApp(Gtk.Window):
         self.btn_full.set_sensitive(not locked)
         self.btn_custom.set_sensitive(not locked)
         self.btn_cancel.set_sensitive(locked)
+        if hasattr(self, "btn_downloads"):
+            self.btn_downloads.set_sensitive(not locked)
+            self.btn_usb.set_sensitive(not locked)
+            self.btn_db.set_sensitive(not locked and not self.updating_db
+                                      and clamav_installed())
 
     # ---------- Cách ly (từ kết quả quét) ----------
 
@@ -542,6 +707,18 @@ class SecurityApp(Gtk.Window):
         btn_status.connect("clicked", lambda _b: self._ufw("status verbose"))
         box.pack_start(row, False, False, 0)
 
+        row_h = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.lbl_hard = Gtk.Label(
+            xalign=0,
+            label=("Tinh chỉnh bảo mật sysctl: ĐÃ ÁP DỤNG (99-bytwx-security.conf)"
+                   if os.path.isfile(SECURITY_SYSCTL) else
+                   "Tinh chỉnh bảo mật sysctl: chưa áp dụng"))
+        self.btn_harden = Gtk.Button(label="Áp dụng tinh chỉnh bảo mật sysctl")
+        self.btn_harden.connect("clicked", lambda _b: self._apply_hardening())
+        row_h.pack_start(self.btn_harden, False, False, 0)
+        row_h.pack_start(self.lbl_hard, True, True, 0)
+        box.pack_start(row_h, False, False, 0)
+
         scroll = Gtk.ScrolledWindow()
         scroll.set_vexpand(True)
         self.txt_fw = Gtk.TextView(editable=False)
@@ -564,6 +741,22 @@ class SecurityApp(Gtk.Window):
         buf = self.txt_fw.get_buffer()
         buf.set_text(out or ("thành công" if rc == 0 else "thất bại"))
         self._refresh_fw()
+
+    def _apply_hardening(self):
+        helper = shutil.which("bytwx-hardening-setup") or \
+            os.path.join(APP_DIR, "tools", "bytwx-hardening-setup")
+        if not os.path.exists(helper):
+            self.txt_fw.get_buffer().set_text(
+                "[!] Không thấy bytwx-hardening-setup — cài lại gói bytwx-security.")
+            return
+        rc, out = run_cmd(["pkexec", helper], timeout=60)
+        buf = self.txt_fw.get_buffer()
+        buf.set_text((out or "") + ("\n[OK] Đã áp dụng tinh chỉnh bảo mật sysctl."
+                                    if rc == 0 else "\n[!] Áp dụng thất bại."))
+        self.lbl_hard.set_text(
+            "Tinh chỉnh bảo mật sysctl: ĐÃ ÁP DỤNG (99-bytwx-security.conf)"
+            if os.path.isfile(SECURITY_SYSCTL) else
+            "Tinh chỉnh bảo mật sysctl: chưa áp dụng")
 
     # ---------- Tab 4: AppArmor ----------
 

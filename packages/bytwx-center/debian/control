@@ -20,7 +20,8 @@ Recommends: timeshift,
             bluez,
             rfkill,
             mintdrivers
-Description: BytwX Center — trung tâm vận hành (thiết bị, cập nhật, khôi phục, hệ thống)
- Ứng dụng GTK3 gom 4 tab: Thiết bị (âm thanh, WiFi, Bluetooth, driver),
- Cập nhật (apt update/upgrade + gói BytwX đang hold), Khôi phục (Timeshift),
- Hệ thống (zram, sysctl, dịch vụ then chốt, dịch vụ lỗi).
+Description: BytwX Center — trung tâm vận hành (thiết bị, cài nhanh, cập nhật, dịch vụ, khôi phục, hệ thống)
+ Ứng dụng GTK3 gom 6 tab: Thiết bị (âm thanh, WiFi, Bluetooth, driver),
+ Cài nhanh (app phổ biến qua APT/Flatpak, giữ ISO nhẹ), Cập nhật (apt update/upgrade,
+ gói BytwX đang hold, cập nhật DB ClamAV bằng freshclam), Dịch vụ nền (bật/tắt để
+ tiết kiệm RAM), Khôi phục (Timeshift), Hệ thống (zram, sysctl, dịch vụ then chốt, dịch vụ lỗi).

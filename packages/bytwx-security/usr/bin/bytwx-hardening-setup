@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# language: bash · file: BytwX-Tools/security/tools/bytwx-hardening-setup
+# Ghi + áp dụng tinh chỉnh sysctl bảo mật cơ bản cho BytwX (gọi qua pkexec từ bytwx-security).
+# An toàn cho máy bàn cá nhân: không tắt dịch vụ, không chặn mạng, không đổi firewall.
+set -euo pipefail
+
+OUT=/etc/sysctl.d/99-bytwx-security.conf
+
+[ "$(id -u)" = 0 ] || { echo "Cần chạy bằng quyền root (pkexec)."; exit 1; }
+
+cat > "$OUT" <<'EOF'
+# BytwX — tinh chỉnh bảo mật cơ bản (an toàn cho máy bàn cá nhân)
+# Ẩn địa chỉ kernel và hạn chế đọc dmesg
+kernel.kptr_restrict = 2
+kernel.dmesg_restrict = 1
+# Tắt nạp module kernel mới sau khi boot (kexec) — giảm bề mặt tấn công
+kernel.kexec_load_disabled = 1
+# Chống SYN flood + log gói nguồn lạ + không nhận chuyển hướng ICMP
+net.ipv4.tcp_syncookies = 1
+net.ipv4.conf.all.rp_filter = 1
+net.ipv4.conf.all.accept_redirects = 0
+net.ipv4.conf.all.secure_redirects = 0
+net.ipv4.conf.all.accept_source_route = 0
+net.ipv4.conf.all.log_martians = 1
+net.ipv6.conf.all.accept_redirects = 0
+# Bảo vệ hardlink/symlink và ptrace (Yama)
+fs.protected_hardlinks = 1
+fs.protected_symlinks = 1
+kernel.yama.ptrace_scope = 1
+EOF
+
+if command -v sysctl >/dev/null 2>&1; then
+  sysctl -p "$OUT" >/dev/null 2>&1 || true
+fi
+echo "Đã ghi $OUT và áp dụng các khóa sysctl hợp lệ."

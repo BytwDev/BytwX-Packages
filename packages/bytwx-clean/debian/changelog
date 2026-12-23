@@ -1,0 +1,6 @@
+bytwx-clean (0.1+bytwx1) adrien; urgency=medium
+
+  * Bản đầu tiên: dọn APT cache, gói thừa/kernel cũ, log journald,
+    thumbnail cache, rác /tmp; có GUI GTK3 và chế độ CLI (--cli).
+
+ -- Bytw <duonghoangkkirru138dz@gmail.com>  Wed, 23 Dec 2026 10:00:00 +0000

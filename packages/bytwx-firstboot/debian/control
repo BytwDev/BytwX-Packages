@@ -1,0 +1,24 @@
+Source: bytwx-firstboot
+Section: utils
+Priority: optional
+Maintainer: Bytw <duonghoangkkirru138dz@gmail.com>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.6.2
+
+Package: bytwx-firstboot
+Architecture: all
+Depends: python3,
+         python3-gi,
+         gir1.2-gtk-3.0,
+         pkexec | policykit-1,
+         ${misc:Depends}
+Recommends: timeshift,
+            fcitx5,
+            fcitx5-unikey,
+            fonts-noto-color-emoji,
+            firefox
+Description: BytwX First Boot — thiết lập ban đầu sau khi cài (chạy một lần)
+ Màn hình chào GTK3 tự hiện một lần sau khi cài BytwX lên máy thật
+ (không hiện ở live USB): chọn cài tiếng Việt + bộ gõ fcitx5-unikey + font,
+ trình duyệt, codec media, công cụ terminal, tắt Bluetooth, snapshot Timeshift.
+ ISO giữ gọn — ứng dụng nặng chỉ tải khi người dùng cần.

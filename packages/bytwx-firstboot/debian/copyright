@@ -1,0 +1,8 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: bytwx-firstboot
+Source: https://github.com/BytwDev/BytwX-Tools
+
+Files: *
+Copyright: 2026 Bytw <duonghoangkkirru138dz@gmail.com>
+License: GPL-3.0+
+ Thiết lập ban đầu gốc của dự án BytwX.

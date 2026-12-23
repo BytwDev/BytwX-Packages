@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 # language: Python 3 (PyGObject GTK3) · file: BytwX-Tools/bytwx-center/bytwx-center
-# BytwX Center — trung tâm vận hành của BytwX:
-#   Tab Thiết bị : âm thanh (pactl), mạng (nmcli), bluetooth, trình quản lý driver
-#   Tab Cập nhật : apt update/upgrade + danh sách gói BytwX đang bị hold
-#   Tab Khôi phục: Timeshift (snapshot, list) + hướng dẫn cứu hộ
-#   Tab Hệ thống : zram, dịch vụ nền, dịch vụ lỗi — trạng thái System Integration
-# Chạy: python3 bytwx-center  — thao tác quyền đi qua pkexec, app không chạy sudo.
+# BytwX Center 0.2 — trung tâm vận hành của BytwX:
+#   Tab Thiết bị  : âm thanh (pactl), mạng (nmcli), bluetooth, trình quản lý driver
+#   Tab Cài nhanh : cài app phổ biến theo nhu cầu (APT + Flatpak) để ISO khỏi phình
+#   Tab Cập nhật  : apt update/upgrade + snapshot trước khi nâng cấp + cập nhật DB ClamAV (freshclam)
+#   Tab Dịch vụ   : bật/tắt dịch vụ nền để tiết kiệm RAM (bluetooth, cups, avahi, ModemManager, timer...)
+#   Tab Khôi phục : Timeshift (snapshot, list) + hướng dẫn cứu hộ
+#   Tab Hệ thống  : zram, sysctl, dịch vụ then chốt, dịch vụ lỗi
+# Chạy: python3 bytwx-center — thao tác quyền đi qua pkexec, app không chạy sudo.
 
+import glob
 import os
 import shutil
 import subprocess
@@ -15,7 +18,52 @@ import threading
 import gi
 
 gi.require_version("Gtk", "3.0")
-from gi.repository import GLib, Gtk  # noqa: E402
+from gi.repository import Gdk, GLib, Gtk  # noqa: E402
+
+CLAM_DB_DIR = "/var/lib/clamav"
+
+# CSS tông tối đơn sắc (xám than – trắng) cho các app BytwX
+APP_CSS = b"""
+window, dialog, notebook, notebook > stack {
+  background-color: #17181c;
+  color: #e6e6e6;
+}
+notebook > header {
+  background-color: #111216;
+  border-bottom: 1px solid #2b2d34;
+}
+notebook > header tab {
+  color: #a8abb3;
+  padding: 7px 14px;
+  border: none;
+}
+notebook > header tab:checked {
+  color: #ffffff;
+  box-shadow: inset 0 -2px 0 #e6e6e6;
+}
+button {
+  background-image: none;
+  background-color: #24262c;
+  color: #e6e6e6;
+  border: 1px solid #3a3d46;
+  border-radius: 6px;
+  padding: 5px 12px;
+  box-shadow: none;
+  text-shadow: none;
+}
+button:hover { background-color: #2f323a; border-color: #5a5e69; }
+button:active, button:checked { background-color: #3a3d46; }
+button:disabled { color: #6b6e76; background-color: #1d1f23; }
+label { color: #e6e6e6; }
+textview, textview text {
+  background-color: #101115;
+  color: #d7d9de;
+  caret-color: #ffffff;
+}
+scrolledwindow { border: 1px solid #2b2d34; border-radius: 4px; }
+checkbutton, switch { color: #e6e6e6; }
+combobox button { padding: 4px 8px; }
+"""
 
 
 def run_cmd(args: list[str], timeout: int = 25) -> tuple[int, str]:
@@ -35,6 +83,11 @@ def service_active(unit: str) -> bool:
     return rc == 0
 
 
+def service_enabled(unit: str) -> bool:
+    rc, _ = run_cmd(["systemctl", "is-enabled", "--quiet", unit])
+    return rc == 0
+
+
 def os_pretty_name() -> str:
     try:
         with open("/etc/os-release", encoding="utf-8") as fh:
@@ -46,16 +99,69 @@ def os_pretty_name() -> str:
     return "BytwX"
 
 
+def clamav_db_status() -> str:
+    files = glob.glob(os.path.join(CLAM_DB_DIR, "*.cv[dd]"))
+    if not files:
+        return "chưa có DB (nhấn 'Cập nhật DB ClamAV' để tải lần đầu)"
+    newest = max(os.path.getmtime(f) for f in files)
+    import datetime
+    return datetime.datetime.fromtimestamp(newest).strftime("%d/%m/%Y %H:%M")
+
+
+def apply_css():
+    try:
+        provider = Gtk.CssProvider()
+        provider.load_from_data(APP_CSS)
+        screen = Gdk.Screen.get_default()
+        if screen is not None:
+            Gtk.StyleContext.add_provider_for_screen(
+                screen, provider, Gtk.STYLE_PROVIDER_PRIORITY_USER)
+    except Exception:
+        pass  # CSS lỗi không được làm chết app
+
+
 class CenterApp(Gtk.Window):
+    # (nhãn, loại, mã gói/flatpak, mô tả)
+    QUICK_APPS = [
+        ("Firefox", "apt", "firefox", "Trình duyệt web"),
+        ("LibreOffice", "apt", "libreoffice", "Bộ văn phòng đầy đủ"),
+        ("VLC", "apt", "vlc", "Trình phát media"),
+        ("GIMP", "apt", "gimp", "Chỉnh sửa ảnh"),
+        ("Thunderbird", "apt", "thunderbird", "Email"),
+        ("Steam", "apt", "steam-installer", "Cửa hàng game"),
+        ("KeePassXC", "apt", "keepassxc", "Quản lý mật khẩu offline"),
+        ("Remmina", "apt", "remmina", "Remote desktop"),
+        ("VS Code", "flatpak", "com.visualstudio.code", "Trình soạn mã"),
+        ("Discord", "flatpak", "com.discordapp.Discord", "Trò chuyện thoại/video"),
+        ("OnlyOffice", "flatpak", "org.onlyoffice.desktopeditors", "Văn phòng tương thích MS"),
+        ("Bitwarden", "flatpak", "com.bitwarden.desktop", "Quản lý mật khẩu đồng bộ"),
+    ]
+
+    # (unit systemd, mô tả)
+    SERVICES = [
+        ("bluetooth.service", "Bluetooth — tắt nếu không dùng chuột/tai nghe/loa Bluetooth"),
+        ("cups.service", "Dịch vụ in CUPS — tắt nếu không có máy in"),
+        ("cups-browsed.service", "Tự dò máy in mạng (không cần cho máy in USB)"),
+        ("avahi-daemon.service", "Dò thiết bị mạng Bonjour/Avahi"),
+        ("ModemManager.service", "Modem 3G/4G USB — tắt nếu chỉ dùng Wi-Fi/Ethernet"),
+        ("fstrim.timer", "Dọn ô nhớ trống SSD hằng tuần — NÊN BẬT"),
+        ("bytwx-quickscan.timer", "Quét virus /home hằng tuần (03:00 Chủ nhật)"),
+    ]
+
     def __init__(self):
         super().__init__(title=f"BytwX Center — {os_pretty_name()}")
-        self.set_default_size(780, 540)
+        self.set_default_size(860, 600)
+        apply_css()
         self.busy = False
+        self._svc_guard = False
+        self._svc_rows: list[tuple[str, Gtk.Switch, Gtk.Label]] = []
 
         nb = Gtk.Notebook()
         self.add(nb)
         nb.append_page(self._tab_devices(), Gtk.Label(label="Thiết bị"))
+        nb.append_page(self._tab_quick_apps(), Gtk.Label(label="Cài nhanh"))
         nb.append_page(self._tab_updates(), Gtk.Label(label="Cập nhật"))
+        nb.append_page(self._tab_services(), Gtk.Label(label="Dịch vụ"))
         nb.append_page(self._tab_recovery(), Gtk.Label(label="Khôi phục"))
         nb.append_page(self._tab_system(), Gtk.Label(label="Hệ thống"))
         self.connect("destroy", Gtk.main_quit)
@@ -78,6 +184,53 @@ class CenterApp(Gtk.Window):
     def _lock(self, buttons: list[Gtk.Button], locked: bool):
         for b in buttons:
             b.set_sensitive(not locked)
+
+    def _worker(self, cmds_done, after, tv=None):
+        """Chạy các lệnh (nhãn, cmd, timeout) trong thread nền, in log ra text view,
+        rồi gọi after() trên main thread."""
+        tv = tv or self.tv_upd
+
+        def append(text):
+            buf = tv.get_buffer()
+            buf.insert(buf.get_end_iter(), text)
+
+        def ui(fn, *a):
+            GLib.idle_add(fn, *a)
+
+        for label, cmd, timeout in cmds_done:
+            ui(append, f"\n$ {label}\n")
+            try:
+                p = subprocess.Popen(cmd, stdout=subprocess.PIPE,
+                                     stderr=subprocess.STDOUT, text=True,
+                                     errors="replace")
+                assert p.stdout is not None
+                for line in p.stdout:
+                    ui(append, line)
+                rc = p.wait(timeout=timeout) if timeout else p.wait()
+                ui(append, f"[mã thoát {rc}]\n")
+            except subprocess.TimeoutExpired:
+                try:
+                    p.kill()
+                except Exception:
+                    pass
+                ui(append, "[!] Quá thời gian chờ — đã dừng.\n")
+            except Exception as exc:
+                ui(append, f"[!] {exc}\n")
+        ui(after)
+
+    def _run_bg(self, steps, after, tv, buttons):
+        """Chạy steps trong nền, khoá nút `buttons` tới khi xong."""
+        if self.busy:
+            return
+        self.busy = True
+        self._lock(buttons, True)
+
+        def done():
+            self.busy = False
+            self._lock(buttons, False)
+            after()
+
+        threading.Thread(target=self._worker, args=(steps, done, tv), daemon=True).start()
 
     # ---------- TAB 1: Thiết bị ----------
     def _tab_devices(self) -> Gtk.Widget:
@@ -137,7 +290,6 @@ class CenterApp(Gtk.Window):
         parts.append("mintdrivers: " + ("có sẵn ✓" if shutil.which("mintdrivers")
                                         else "chưa cài"))
         self._set_text(self.tv_devices, "\n".join(parts))
-        # nạp combo loa
         self.cb_sink.remove_all()
         rc, out = run_cmd(["pactl", "list", "short", "sinks"])
         if rc == 0:
@@ -173,7 +325,6 @@ class CenterApp(Gtk.Window):
         self._refresh_devices()
 
     def _toggle_bluetooth(self):
-        # rfkill cần root -> pkexec; block/unblock theo trạng thái hiện tại
         rc, out = run_cmd(["rfkill", "list", "bluetooth"])
         blocked = "blocked: yes" in out if rc == 0 else False
         run_cmd(["pkexec", "rfkill", "unblock" if blocked else "block", "bluetooth"])
@@ -185,74 +336,127 @@ class CenterApp(Gtk.Window):
             return
         subprocess.Popen([prog], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
-    # ---------- TAB 2: Cập nhật ----------
+    # ---------- TAB 2: Cài nhanh ----------
+    def _tab_quick_apps(self) -> Gtk.Widget:
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, border_width=12)
+        lbl = Gtk.Label(xalign=0,
+                        label="Chọn app muốn thêm — chỉ tải khi bạn cần (giữ ISO nhẹ). "
+                              "APT dùng kho Mint/Ubuntu; Flatpak (VS Code, Discord...) "
+                              "sẽ tự cài flatpak + thêm kho Flathub nếu chưa có.")
+        lbl.set_line_wrap(True)
+        box.pack_start(lbl, False, False, 0)
+
+        grid = Gtk.Grid(column_spacing=18, row_spacing=4, border_width=4)
+        self.quick_checks: list[tuple[Gtk.CheckButton, tuple]] = []
+        for i, item in enumerate(self.QUICK_APPS):
+            name, kind, ident, desc = item
+            chk = Gtk.CheckButton(label=f"{name} — {desc}  [{kind}: {ident}]")
+            self.quick_checks.append((chk, item))
+            grid.attach(chk, i % 2, i // 2, 1, 1)
+        box.pack_start(grid, False, False, 0)
+
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.btn_quick_install = Gtk.Button(label="Cài app đã chọn")
+        self.btn_quick_install.connect("clicked", lambda _b: self._install_quick())
+        row.pack_start(self.btn_quick_install, False, False, 0)
+        box.pack_start(row, False, False, 0)
+
+        scroll, self.tv_quick = self._textview()
+        box.pack_start(scroll, True, True, 0)
+        return box
+
+    def _install_quick(self):
+        selected = [item for chk, item in self.quick_checks if chk.get_active()]
+        if not selected:
+            self._set_text(self.tv_quick, "Chưa chọn app nào.")
+            return
+        steps = []
+        for name, kind, ident, _desc in selected:
+            if kind == "apt":
+                steps.append((
+                    f"Cài {name} (apt-get install -y {ident})",
+                    ["pkexec", "apt-get", "install", "-y", "--no-install-recommends", ident],
+                    1800,
+                ))
+            elif kind == "flatpak":
+                script = ("set -e; "
+                          "if ! command -v flatpak >/dev/null 2>&1; then "
+                          "apt-get update -y; DEBIAN_FRONTEND=noninteractive "
+                          "apt-get install -y flatpak; fi; "
+                          "flatpak remote-add --if-not-exists flathub "
+                          "https://flathub.org/repo/flathub.flatpakrepo; "
+                          f"flatpak install -y --noninteractive flathub {ident}")
+                steps.append((f"Cài {name} (flatpak {ident})",
+                              ["pkexec", "bash", "-c", script], 3600))
+        self._set_text(self.tv_quick, "Đang bắt đầu cài...\n")
+        self._run_bg(steps, lambda: self._set_text(self.tv_quick,
+                                                   self.tv_quick.get_buffer().props.text
+                                                   + "\n=== Xong. App đã cài có trong menu ứng dụng. ==="),
+                     self.tv_quick, [self.btn_quick_install])
+
+    # ---------- TAB 3: Cập nhật ----------
     def _tab_updates(self) -> Gtk.Widget:
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, border_width=12)
         row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         self.btn_check = Gtk.Button(label="Kiểm tra cập nhật")
         self.btn_upgrade = Gtk.Button(label="Nâng cấp tất cả")
         self.btn_hold = Gtk.Button(label="Gói BytwX đang giữ")
+        self.btn_freshclam = Gtk.Button(label="Cập nhật DB ClamAV")
         self.btn_check.connect("clicked", lambda _b: self._check_updates())
         self.btn_upgrade.connect("clicked", lambda _b: self._confirm_upgrade())
         self.btn_hold.connect("clicked", lambda _b: self._show_holds())
-        for b in (self.btn_check, self.btn_upgrade, self.btn_hold):
+        self.btn_freshclam.connect("clicked", lambda _b: self._update_clam_db())
+        for b in (self.btn_check, self.btn_upgrade, self.btn_hold, self.btn_freshclam):
             row.pack_start(b, False, False, 0)
         box.pack_start(row, False, False, 0)
         self.lbl_upd = Gtk.Label(xalign=0, label="Nhấn 'Kiểm tra cập nhật' để bắt đầu.")
         box.pack_start(self.lbl_upd, False, False, 0)
+        self.lbl_clam = Gtk.Label(xalign=0, label=f"DB virus ClamAV: {clamav_db_status()}")
+        self.lbl_clam.set_line_wrap(True)
+        box.pack_start(self.lbl_clam, False, False, 0)
         scroll, self.tv_upd = self._textview()
         box.pack_start(scroll, True, True, 0)
         return box
 
-    def _worker(self, cmds_done, after, tv=None):
-        """Chạy các lệnh trong thread nền, in log ra text view (mặc định tab Cập nhật),
-        rồi gọi after(). tv: chỉ định text view khác (vd tab Khôi phục)."""
-        tv = tv or self.tv_upd
+    def _refresh_clam_label(self):
+        self.lbl_clam.set_text(f"DB virus ClamAV: {clamav_db_status()}")
 
-        def append(text):
-            buf = tv.get_buffer()
-            buf.insert(buf.get_end_iter(), text)
+    def _update_clam_db(self):
+        if self.busy:
+            return
+        if not shutil.which("freshclam"):
+            self.lbl_clam.set_text("DB virus ClamAV: ✗ chưa có lệnh freshclam (cần gói clamav-freshclam)")
+            return
+        self.lbl_upd.set_text("Đang cập nhật DB ClamAV lần đầu (~200–300 MB, có thể mất vài phút)...")
+        self._refresh_clam_label()
+        self._run_bg(
+            [("pkexec freshclam --stdout", ["pkexec", "freshclam", "--stdout"], 1800)],
+            self._after_freshclam, self.tv_upd,
+            [self.btn_check, self.btn_upgrade, self.btn_hold, self.btn_freshclam])
 
-        def ui(fn, *a):
-            GLib.idle_add(fn, *a)
-
-        for label, cmd, timeout in cmds_done:
-            ui(append, f"\n$ {label}\n")
-            try:
-                p = subprocess.Popen(cmd, stdout=subprocess.PIPE,
-                                     stderr=subprocess.STDOUT, text=True,
-                                     errors="replace")
-                assert p.stdout is not None
-                for line in p.stdout:
-                    ui(append, line)
-                rc = p.wait()
-                ui(append, f"[mã thoát {rc}]\n")
-            except Exception as exc:
-                ui(append, f"[!] {exc}\n")
-        ui(after)
+    def _after_freshclam(self):
+        self._refresh_clam_label()
+        self.lbl_upd.set_text("Đã chạy freshclam. Xem kết quả trong khung log bên dưới.")
 
     def _check_updates(self):
         if self.busy:
             return
-        self.busy = True
-        self._lock([self.btn_check, self.btn_upgrade, self.btn_hold], True)
         self.lbl_upd.set_text("Đang kiểm tra… (apt-get update)")
 
         def done():
             rc, out = run_cmd(["apt", "list", "--upgradable"], timeout=60)
-            lines = [l for l in out.splitlines() if "/stable" in l or "/" in l][1:] \
-                if rc == 0 else []
+            lines = [l for l in out.splitlines() if "/" in l][1:] if rc == 0 else []
             self.lbl_upd.set_text(f"Có {len(lines)} gói có thể nâng cấp." if rc == 0 else out)
             self._set_text(self.tv_upd, "\n".join(lines) if lines else "(không có gì)")
-            self.busy = False
-            self._lock([self.btn_check, self.btn_upgrade, self.btn_hold], False)
 
-        threading.Thread(
-            target=self._worker,
-            args=(["pkexec apt-get update", ["pkexec", "apt-get", "update"], 600], done),
-            daemon=True).start()
+        self._run_bg(
+            [("pkexec apt-get update", ["pkexec", "apt-get", "update"], 600)],
+            done, self.tv_upd,
+            [self.btn_check, self.btn_upgrade, self.btn_hold, self.btn_freshclam])
 
     def _confirm_upgrade(self):
+        if self.busy:
+            return
         dlg = Gtk.MessageDialog(parent=self, message_type=Gtk.MessageType.QUESTION,
                                 text="Nâng cấp tất cả gói?", buttons=Gtk.ButtonsType.YES_NO)
         dlg.format_secondary_text(
@@ -260,22 +464,29 @@ class CenterApp(Gtk.Window):
             "Gói BytwX bị hold sẽ KHÔNG bị ghi đè.")
         ok = dlg.run() == Gtk.ResponseType.YES
         dlg.destroy()
-        if not ok or self.busy:
+        if not ok:
             return
-        self.busy = True
-        self._lock([self.btn_check, self.btn_upgrade, self.btn_hold], True)
+        steps = []
+        if shutil.which("timeshift"):
+            dlg2 = Gtk.MessageDialog(
+                parent=self, message_type=Gtk.MessageType.QUESTION,
+                text="Tạo snapshot Timeshift trước khi nâng cấp?",
+                buttons=Gtk.ButtonsType.YES_NO)
+            dlg2.format_secondary_text(
+                "Khuyến nghị: có snapshot để quay lại nếu bản cập nhật lớn gây lỗi.\n"
+                "Mất thêm vài phút; snapshot lưu ở phân vùng bạn đã cấu hình trong Timeshift.")
+            snap = dlg2.run() == Gtk.ResponseType.YES
+            dlg2.destroy()
+            if snap:
+                steps.append(("pkexec timeshift --create --comments 'BytwX Center: trước nâng cấp'",
+                              ["pkexec", "timeshift", "--create", "--comments",
+                               "BytwX Center: trước nâng cấp"], 1800))
+        steps.append(("pkexec apt-get -y upgrade", ["pkexec", "apt-get", "-y", "upgrade"], 3600))
         self.lbl_upd.set_text("Đang nâng cấp… có thể mất vài phút.")
-
-        def done():
-            self.lbl_upd.set_text("Xong. Kiểm tra lại bằng 'Kiểm tra cập nhật'.")
-            self.busy = False
-            self._lock([self.btn_check, self.btn_upgrade, self.btn_hold], False)
-
-        threading.Thread(
-            target=self._worker,
-            args=(["pkexec apt-get -y upgrade", ["pkexec", "apt-get", "-y", "upgrade"], 3600],
-                  done),
-            daemon=True).start()
+        self._run_bg(steps, lambda: self.lbl_upd.set_text(
+            "Xong. Kiểm tra lại bằng 'Kiểm tra cập nhật'."),
+            self.tv_upd,
+            [self.btn_check, self.btn_upgrade, self.btn_hold, self.btn_freshclam])
 
     def _show_holds(self):
         rc, out = run_cmd(["apt-mark", "showhold"])
@@ -284,7 +495,62 @@ class CenterApp(Gtk.Window):
                        "Gói đang bị hold — apt upgrade không ghi đè:\n" + text)
         self.lbl_upd.set_text("Gói hold thường là các gói BytwX tự build.")
 
-    # ---------- TAB 3: Khôi phục ----------
+    # ---------- TAB 4: Dịch vụ nền ----------
+    def _tab_services(self) -> Gtk.Widget:
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, border_width=12)
+        lbl = Gtk.Label(xalign=0, label="Bật/tắt dịch vụ nền để giảm RAM. "
+                                        "Không đụng NetworkManager, PipeWire/PulseAudio, D-Bus, LightDM.")
+        lbl.set_line_wrap(True)
+        box.pack_start(lbl, False, False, 0)
+        for unit, desc in self.SERVICES:
+            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+            row.pack_start(Gtk.Label(label=unit, xalign=0), False, False, 0)
+            lab_state = Gtk.Label(xalign=0, label="")
+            lab_state.set_size_request(170, -1)
+            row.pack_start(lab_state, False, False, 0)
+            sw = Gtk.Switch()
+            sw.set_active(service_enabled(unit))
+            sw.connect("state-set", self._on_service_toggled, unit, sw, lab_state)
+            row.pack_start(sw, False, False, 0)
+            row.pack_start(Gtk.Label(label=desc, xalign=0), True, True, 0)
+            self._svc_rows.append((unit, sw, lab_state))
+            box.pack_start(row, False, False, 0)
+        self.lbl_svc = Gtk.Label(xalign=0, label="Trạng thái thay đổi sẽ hiện ở đây.")
+        self.lbl_svc.set_line_wrap(True)
+        box.pack_start(self.lbl_svc, False, False, 0)
+        self._refresh_services_labels()
+        return box
+
+    def _refresh_services_labels(self):
+        self._svc_guard = True
+        for unit, sw, lab in self._svc_rows:
+            enabled = service_enabled(unit)
+            sw.set_active(enabled)
+            active = service_active(unit)
+            lab.set_text(("đang bật" if enabled else "đang tắt") +
+                         (" · chạy" if active else ""))
+        self._svc_guard = False
+
+    def _on_service_toggled(self, switch, state, unit, sw, lab):
+        if self._svc_guard:
+            return False
+        verb = ["enable", "--now"] if state else ["disable", "--now"]
+
+        def worker():
+            rc, out = run_cmd(["pkexec", "systemctl"] + verb + [unit], timeout=120)
+
+            def done():
+                self._refresh_services_labels()
+                self.lbl_svc.set_text(
+                    f"{unit}: {'ĐÃ BẬT' if state else 'ĐÃ TẮT'}" if rc == 0
+                    else f"{unit}: lỗi — {out}")
+
+            GLib.idle_add(done)
+
+        threading.Thread(target=worker, daemon=True).start()
+        return False  # để GTK tự đổi trạng thái công tắc ngay
+
+    # ---------- TAB 5: Khôi phục ----------
     def _tab_recovery(self) -> Gtk.Widget:
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, border_width=12)
         row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
@@ -301,7 +567,7 @@ class CenterApp(Gtk.Window):
         box.pack_start(self.lbl_rec, False, False, 0)
         scroll, self.tv_rec = self._textview()
         self.tv_rec.get_buffer().set_text(
-            "HƯỚNG DẪN CỨU HỘI\n"
+            "HƯỚNG DẪN CỨU HỘ\n"
             "1) Hệ thống còn boot được: tạo snapshot + cài lại gói lỗi.\n"
             "2) Không boot được: vào GRUB > 'Advanced options' > Recovery mode.\n"
             "3) Hỏng nặng: boot Live USB BytwX, khôi phục snapshot Timeshift\n"
@@ -314,42 +580,40 @@ class CenterApp(Gtk.Window):
         return box
 
     def _timeshift_create(self):
-        if self.busy or not shutil.which("timeshift"):
+        if not shutil.which("timeshift"):
             self.lbl_rec.set_text("[!] Cần cài gói 'timeshift'.")
             return
-        self.busy = True
-        self._lock([self.btn_snapshot, self.btn_list, self.btn_ts], True)
         self.lbl_rec.set_text("Đang tạo snapshot (vài phút)…")
-
-        def done():
-            self.lbl_rec.set_text("Xong. Xem danh sách để chắc chắn có snapshot mới.")
-            self.busy = False
-            self._lock([self.btn_snapshot, self.btn_list, self.btn_ts], False)
-
-        threading.Thread(
-            target=self._worker,
-            args=(["pkexec timeshift --create", ["pkexec", "timeshift", "--create",
-                                                 "--comments", "BytwX Center"], 1800],
-                  done, self.tv_rec),
-            daemon=True).start()
+        self._run_bg(
+            [("pkexec timeshift --create --comments 'BytwX Center'",
+              ["pkexec", "timeshift", "--create", "--comments", "BytwX Center"], 1800)],
+            lambda: self.lbl_rec.set_text("Xong. Xem danh sách để chắc chắn có snapshot mới."),
+            self.tv_rec, [self.btn_snapshot, self.btn_list, self.btn_ts])
 
     def _timeshift_list(self):
         if not shutil.which("timeshift"):
             self.lbl_rec.set_text("[!] Cần cài gói 'timeshift'.")
             return
-        threading.Thread(
-            target=self._worker,
-            args=(["pkexec timeshift --list", ["pkexec", "timeshift", "--list"], 120],
-                  lambda: None, self.tv_rec),
-            daemon=True).start()
+        self._run_bg(
+            [("pkexec timeshift --list", ["pkexec", "timeshift", "--list"], 120)],
+            lambda: self.lbl_rec.set_text("Đã liệt kê snapshot."),
+            self.tv_rec, [self.btn_snapshot, self.btn_list, self.btn_ts])
 
-    # ---------- TAB 4: Hệ thống ----------
+    # ---------- TAB 6: Hệ thống ----------
     def _tab_system(self) -> Gtk.Widget:
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, border_width=12)
-        scroll, tv = self._textview()
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        btn_reload = Gtk.Button(label="Làm mới")
+        row.pack_start(btn_reload, False, False, 0)
+        box.pack_start(row, False, False, 0)
+        scroll, self.tv_sys = self._textview()
         box.pack_start(scroll, True, True, 0)
-        parts = [f"Hệ điều hành : {os_pretty_name()}"]
+        btn_reload.connect("clicked", lambda _b: self._refresh_system())
+        self._refresh_system()
+        return box
 
+    def _refresh_system(self):
+        parts = [f"Hệ điều hành : {os_pretty_name()}"]
         rc, out = run_cmd(["zramctl"])
         parts.append("--- zram (swap nén trên RAM) ---")
         parts.append(out if rc == 0 and out else "zram chưa hoạt động")
@@ -360,8 +624,7 @@ class CenterApp(Gtk.Window):
                 parts.append(f"vm.page-cluster = {fh.read().strip()}")
         except OSError:
             pass
-
-        parts.append("\n--- Dịch vụ then chốt (chỉ hiển thị, không tắt từ app) ---")
+        parts.append("\n--- Dịch vụ then chốt ---")
         for unit in ("NetworkManager", "pipewire", "pulseaudio", "dbus",
                      "lightdm", "bluetooth", "ufw", "apparmor"):
             if service_active(unit):
@@ -370,8 +633,7 @@ class CenterApp(Gtk.Window):
         failed = [l for l in out.splitlines() if l.strip()] if rc == 0 else []
         parts.append(f"\nDịch vụ lỗi (systemctl --failed): {len(failed)}")
         parts.extend("  " + l for l in failed)
-        self._set_text(tv, "\n".join(parts))
-        return box
+        self._set_text(self.tv_sys, "\n".join(parts))
 
 
 if __name__ == "__main__":

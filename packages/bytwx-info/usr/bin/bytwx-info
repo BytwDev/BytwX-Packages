@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# language: bash · file: BytwX-Tools/bytwx-info/bytwx-info
+# BytwX Info — bảng thông tin hệ thống gọn trong terminal: logo BytwX + OS, kernel, CPU,
+# RAM, swap/zram, ổ đĩa, uptime. Chạy: bytwx-info   (menu: bytwx-info --pause)
+set -uo pipefail
+
+PAUSE=0
+[ "${1:-}" = "--pause" ] && PAUSE=1
+
+C_HEAD=$'\e[1;97m'   # trắng đậm
+C_DIM=$'\e[38;5;245m' # xám
+C_KEY=$'\e[38;5;110m' # xanh xám nhạt
+C_OK=$'\e[38;5;114m'
+C_WARN=$'\e[38;5;221m'
+C_OFF=$'\e[0m'
+
+[ -t 1 ] || { C_HEAD=""; C_DIM=""; C_KEY=""; C_OK=""; C_WARN=""; C_OFF=""; }
+
+pretty_name="$(. /etc/os-release 2>/dev/null; printf '%s' "${PRETTY_NAME:-BytwX}")"
+kernel="$(uname -r)"
+host="$(uname -n)"
+uptime_s="$(cut -d. -f1 /proc/uptime 2>/dev/null || echo 0)"
+up_d=$((uptime_s / 86400)); up_h=$(((uptime_s % 86400) / 3600)); up_m=$(((uptime_s % 3600) / 60))
+
+cpu_model="$(awk -F': ' '/^model name/ {print $2; exit}' /proc/cpuinfo 2>/dev/null || true)"
+[ -n "$cpu_model" ] || cpu_model="$(uname -p)"
+cpu_cores="$(nproc 2>/dev/null || echo '?')"
+cpu_load="$(cut -d' ' -f1-3 /proc/loadavg 2>/dev/null || echo '?')"
+
+mem_total_kb="$(awk '/^MemTotal:/ {print $2}' /proc/meminfo 2>/dev/null || echo 0)"
+mem_avail_kb="$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo 2>/dev/null || echo 0)"
+mem_used_kb=$((mem_total_kb - mem_avail_kb))
+kb_to_gi() { awk -v k="$1" 'BEGIN { printf "%.1f", k/1048576 }'; }
+mem_line="$(kb_to_gi "$mem_used_kb") GiB / $(kb_to_gi "$mem_total_kb") GiB"
+
+swap_total_kb="$(awk '/^SwapTotal:/ {print $2}' /proc/meminfo 2>/dev/null || echo 0)"
+swap_free_kb="$(awk '/^SwapFree:/ {print $2}' /proc/meminfo 2>/dev/null || echo 0)"
+swap_used_kb=$((swap_total_kb - swap_free_kb))
+swap_line="$(kb_to_gi "$swap_used_kb") GiB / $(kb_to_gi "$swap_total_kb") GiB"
+
+zram_line="chưa bật"
+if command -v zramctl >/dev/null 2>&1; then
+  z_out="$(zramctl --noheadings --bytes -o NAME,ALGORITHM,DISKSIZE,DATA,COMPR 2>/dev/null | head -n 1 || true)"
+  if [ -n "$z_out" ]; then
+    read -r z_name z_algo z_disksize z_data z_compr <<< "$z_out"
+    zram_line="$z_name · $z_algo · $(kb_to_gi $((z_disksize / 1024))) GiB (nén từ $(kb_to_gi $((z_data / 1024))) GiB)"
+  fi
+fi
+swappiness="$(cat /proc/sys/vm/swappiness 2>/dev/null || echo '?')"
+
+disk_line="$(df -h / 2>/dev/null | awk 'NR==2 {printf "%s / %s (%s)", $3, $2, $5}' || echo '?')"
+ip_line="$(hostname -I 2>/dev/null | awk '{print $1}' || true)"
+[ -n "$ip_line" ] || ip_line="(không có mạng)"
+desktop="${XDG_CURRENT_DESKTOP:-${DESKTOP_SESSION:-unknown}}"
+
+row() { printf '  %s%-11s%s %s\n' "$C_KEY" "$1" "$C_OFF" "$2"; }
+
+printf '\n'
+printf '  %s      .-----------------.%s\n' "$C_HEAD" "$C_OFF"
+printf '  %s     /                   \\%s\n' "$C_HEAD" "$C_OFF"
+printf '  %s    |    B y t w X  OS    |%s   %s%s%s\n' "$C_HEAD" "$C_OFF" "$C_DIM" "$host" "$C_OFF"
+printf '  %s     \\                   /%s\n' "$C_HEAD" "$C_OFF"
+printf "  %s      '-----------------'%s\n" "$C_HEAD" "$C_OFF"
+printf '  %s%s%s\n' "$C_DIM" "--------------------------------------------------------------" "$C_OFF"
+row "Hệ điều hành" "$pretty_name"
+row "Kernel" "$kernel"
+row "Uptime" "${up_d} ngày ${up_h} giờ ${up_m} phút"
+row "CPU" "$cpu_model (${cpu_cores} luồng) · load ${cpu_load}"
+row "RAM" "$mem_line"
+row "Swap" "$swap_line"
+row "zram" "$zram_line"
+row "Swappiness" "$swappiness"
+row "Ổ đĩa /" "$disk_line"
+row "IP nội bộ" "$ip_line"
+row "Desktop" "$desktop"
+printf '  %s%s%s\n\n' "$C_DIM" "--------------------------------------------------------------" "$C_OFF"
+printf '  %sGợi ý:%s bytwx-center (cài app, dịch vụ, cập nhật) · bytwx-clean · bytwx-security\n\n' "$C_KEY" "$C_OFF"
+
+if [ "$PAUSE" = "1" ]; then
+  read -r -p "Nhấn Enter để đóng..." _ || true
+fi

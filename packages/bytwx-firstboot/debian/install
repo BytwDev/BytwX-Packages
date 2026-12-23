@@ -1,0 +1,3 @@
+usr/bin/bytwx-firstboot usr/bin
+usr/share/applications/bytwx-firstboot.desktop usr/share/applications
+etc/xdg/autostart/bytwx-firstboot.desktop etc/xdg/autostart
