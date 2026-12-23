@@ -1,0 +1,29 @@
+Source: bytwx-update
+Section: utils
+Priority: optional
+Maintainer: Bytw <duonghoangkkirru138dz@gmail.com>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.6.2
+
+Package: bytwx-update
+Architecture: all
+Depends: python3,
+         python3-gi,
+         gir1.2-gtk-3.0,
+         pkexec | policykit-1,
+         apt,
+         coreutils,
+         ${misc:Depends}
+Recommends: flatpak,
+            fwupd,
+            clamav-freshclam,
+            timeshift,
+            libnotify-bin,
+            xdg-utils
+Description: BytwX Update — trung tâm cập nhật hợp nhất
+ Ứng dụng GTK3 gom mọi cập nhật vào một chỗ: gói BytwX tự build từ GitHub Release
+ (bắt buộc xác minh SHA256SUMS, giữ apt-mark hold), gói APT (tôn trọng gói hold),
+ Flatpak, firmware qua fwupd và cơ sở dữ liệu virus ClamAV qua freshclam.
+ Có thẻ trạng thái, nút Kiểm tra / Cập nhật tất cả, 4 nhóm chọn được, thanh tiến độ,
+ nhật ký, lịch sử /var/log/apt/history.log, tạm ẩn 7 ngày, banner khởi động lại,
+ snapshot Timeshift tùy chọn và systemd user timer kiểm tra hằng ngày (không tự cài).

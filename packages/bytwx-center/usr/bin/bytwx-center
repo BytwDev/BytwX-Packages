@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
 # language: Python 3 (PyGObject GTK3) · file: BytwX-Tools/bytwx-center/bytwx-center
-# BytwX Center 0.2 — trung tâm vận hành của BytwX:
-#   Tab Thiết bị  : âm thanh (pactl), mạng (nmcli), bluetooth, trình quản lý driver
-#   Tab Cài nhanh : cài app phổ biến theo nhu cầu (APT + Flatpak) để ISO khỏi phình
-#   Tab Cập nhật  : apt update/upgrade + snapshot trước khi nâng cấp + cập nhật DB ClamAV (freshclam)
-#   Tab Dịch vụ   : bật/tắt dịch vụ nền để tiết kiệm RAM (bluetooth, cups, avahi, ModemManager, timer...)
-#   Tab Khôi phục : Timeshift (snapshot, list) + hướng dẫn cứu hộ
-#   Tab Hệ thống  : zram, sysctl, dịch vụ then chốt, dịch vụ lỗi
+# BytwX Center 0.3 — trung tâm vận hành của BytwX:
+#   Tab Thiết bị   : âm thanh, mạng, bluetooth, driver + đổi bố cục Win11/Truyền thống + bật/tắt picom
+#   Tab Gói việc làm: 3 gói cài một chạm (Dev, Đồ họa, Sáng tạo & Văn phòng) — ISO vẫn gọn, tải khi cần
+#   Tab Cài nhanh  : cài app phổ biến theo nhu cầu (APT + Flatpak) để ISO khỏi phình
+#   Tab Cập nhật   : mở BytwX Update (công cụ hợp nhất) + apt/ClamAV dự phòng
+#   Tab Dịch vụ    : bật/tắt dịch vụ nền để tiết kiệm RAM (bluetooth, cups, avahi, ModemManager, timer...)
+#   Tab Khôi phục  : Timeshift (snapshot, list) + hướng dẫn cứu hộ
+#   Tab Hệ thống   : zram, sysctl, GPU, sức khỏe SSD/NVMe (smartctl), dịch vụ then chốt, dịch vụ lỗi
 # Chạy: python3 bytwx-center — thao tác quyền đi qua pkexec, app không chạy sudo.
 
+import datetime
 import glob
 import os
+import re
 import shutil
 import subprocess
 import threading
@@ -135,6 +138,57 @@ class CenterApp(Gtk.Window):
         ("Discord", "flatpak", "com.discordapp.Discord", "Trò chuyện thoại/video"),
         ("OnlyOffice", "flatpak", "org.onlyoffice.desktopeditors", "Văn phòng tương thích MS"),
         ("Bitwarden", "flatpak", "com.bitwarden.desktop", "Quản lý mật khẩu đồng bộ"),
+        ("Picom (hiệu ứng)", "apt", "picom", "Bóng đổ + blur cho cửa sổ (bật bằng bytwx-effects on)"),
+        ("Docklike Taskbar", "apt", "xfce4-docklike-plugin", "Dock kiểu Windows 11 (chọn trong bytwx-layout docklike)"),
+        ("Inkscape", "apt", "inkscape", "Vẽ vector"),
+        ("Krita", "apt", "krita", "Vẽ tranh kỹ thuật số"),
+        ("Darktable", "apt", "darktable", "Xử lý ảnh RAW"),
+        ("OBS Studio", "apt", "obs-studio", "Quay màn hình / phát trực tiếp"),
+        ("Kdenlive", "apt", "kdenlive", "Dựng video"),
+        ("Audacity", "apt", "audacity", "Thu âm / sửa audio"),
+        ("Mission Center", "flatpak", "io.missioncenter.MissionCenter", "Theo dõi CPU/RAM/GPU"),
+        ("LocalSend", "flatpak", "org.localsend.localsend_app", "Gửi file giữa máy và điện thoại"),
+    ]
+
+    # 3 gói việc làm — (khóa, tiêu đề, mô tả, script cài đặt chạy bằng pkexec bash -c)
+    # Nguyên tắc: ISO chỉ chứa phần lõi nhẹ; gói nặng tải khi người dùng bấm (qua APT/Flatpak).
+    _FLATPAK_PREP = (
+        "if ! command -v flatpak >/dev/null 2>&1; then "
+        "  apt-get update -y >/dev/null 2>&1; "
+        "  DEBIAN_FRONTEND=noninteractive apt-get install -y flatpak >/dev/null 2>&1; "
+        "fi; "
+        "flatpak remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo >/dev/null 2>&1 || true; "
+    )
+    WORK_BUNDLES = [
+        ("dev", "💻 Dev — Lập trình",
+         "Có sẵn trong ISO: git, curl, build-essential, python3-venv, jq, ripgrep, fd-find, bat, eza, btop, starship. "
+         "Một chạm cài thêm: GitHub CLI (gh), Node.js + npm, Rust (rustc/cargo), Podman (container không cần root) "
+         "và VS Code (Flatpak). Nặng ~1.5–2.5 GB tùy kho — chỉ tải khi bạn cần.",
+         "set +e; export DEBIAN_FRONTEND=noninteractive; apt-get update -y; "
+         "for p in gh nodejs npm rustc cargo podman; do "
+         "  if apt-get install -y --no-install-recommends \"$p\" >/dev/null 2>&1; then echo \"  + $p\"; "
+         "  else echo \"  - bỏ qua $p (không có trong kho)\"; fi; done; "
+         + _FLATPAK_PREP +
+         "flatpak install -y --noninteractive flathub com.visualstudio.code 2>&1 | tail -n 15"),
+        ("graphics", "🎨 Đồ họa & Ảnh",
+         "Đã có trong ISO: thumbnail HEIC/WebP/RAW (nếu kho hỗ trợ), font tiếng Việt, trình xem ảnh. "
+         "Một chạm cài thêm: GIMP (chỉnh ảnh), Inkscape (vector), Krita (vẽ), Darktable (RAW). "
+         "Nặng ~1.2–2 GB — chỉ tải khi bạn cần.",
+         "set +e; export DEBIAN_FRONTEND=noninteractive; apt-get update -y; "
+         "for p in gimp inkscape krita darktable; do "
+         "  if apt-get install -y --no-install-recommends \"$p\" >/dev/null 2>&1; then echo \"  + $p\"; "
+         "  else echo \"  - bỏ qua $p (không có trong kho)\"; fi; done"),
+        ("creator", "🎬 Sáng tạo & Văn phòng",
+         "Một chạm cài thêm: OnlyOffice (văn phòng tương thích MS Office), LocalSend (gửi file giữa máy/điện thoại), "
+         "Mission Center (theo dõi CPU/RAM/GPU), OBS Studio (quay màn hình/phát trực tiếp), "
+         "Kdenlive (dựng video), Audacity (thu âm). Nặng ~1.5–2.5 GB — chỉ tải khi bạn cần.",
+         "set +e; export DEBIAN_FRONTEND=noninteractive; apt-get update -y; "
+         "for p in obs-studio kdenlive audacity; do "
+         "  if apt-get install -y --no-install-recommends \"$p\" >/dev/null 2>&1; then echo \"  + $p\"; "
+         "  else echo \"  - bỏ qua $p (không có trong kho)\"; fi; done; "
+         + _FLATPAK_PREP +
+         "flatpak install -y --noninteractive flathub org.onlyoffice.desktopeditors "
+         "org.localsend.localsend_app io.missioncenter.MissionCenter 2>&1 | tail -n 20"),
     ]
 
     # (unit systemd, mô tả)
@@ -159,6 +213,7 @@ class CenterApp(Gtk.Window):
         nb = Gtk.Notebook()
         self.add(nb)
         nb.append_page(self._tab_devices(), Gtk.Label(label="Thiết bị"))
+        nb.append_page(self._tab_work_bundles(), Gtk.Label(label="Gói việc làm"))
         nb.append_page(self._tab_quick_apps(), Gtk.Label(label="Cài nhanh"))
         nb.append_page(self._tab_updates(), Gtk.Label(label="Cập nhật"))
         nb.append_page(self._tab_services(), Gtk.Label(label="Dịch vụ"))
@@ -262,10 +317,115 @@ class CenterApp(Gtk.Window):
             row_net.pack_start(b, False, False, 0)
         box.pack_start(row_net, False, False, 0)
 
+        # Hàng tùy biến nhanh: bố cục taskbar + hiệu ứng picom (do bytwx-layout / bytwx-effects đảm nhiệm)
+        row_look = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        row_look.pack_start(Gtk.Label(label="Giao diện:"), False, False, 0)
+        for label, cmd, tip in (
+                ("Win11 (mặc định)", ["bytwx-layout", "win11"], "Taskbar đáy 44px kiểu Windows 11"),
+                ("Docklike", ["bytwx-layout", "docklike"], "Như Win11 nhưng dùng docklike (nếu đã cài)"),
+                ("Truyền thống", ["bytwx-layout", "traditional"], "Panel trên cùng kiểu Linux Mint XFCE")):
+            b = Gtk.Button(label=label)
+            b.set_tooltip_text(tip)
+            b.connect("clicked", lambda _b, c=cmd: self._run_look(c))
+            row_look.pack_start(b, False, False, 0)
+        self.btn_effects = Gtk.Button(label="Hiệu ứng picom: Tắt")
+        self.btn_effects.set_tooltip_text("Bật/tắt bóng đổ + blur (cần gói picom). Máy yếu/VM nên để Tắt.")
+        self.btn_effects.connect("clicked", lambda _b: self._toggle_effects())
+        row_look.pack_end(self.btn_effects, False, False, 0)
+        box.pack_start(row_look, False, False, 0)
+        self._refresh_effects_label()
+
         scroll, self.tv_devices = self._textview()
         box.pack_start(scroll, True, True, 0)
         self._refresh_devices()
         return box
+
+    # ---------- tùy biến giao diện nhanh ----------
+    def _run_look(self, cmd: list[str]):
+        prog = cmd[0]
+        if not shutil.which(prog):
+            self._set_text(self.tv_devices,
+                           f"[!] Chưa có lệnh '{prog}' (thuộc BytwX-Desktop, thường có sẵn trong ISO BytwX).")
+            return
+        rc, out = run_cmd(cmd, timeout=30)
+        self._set_text(self.tv_devices,
+                       (out + "\n" if out else "") +
+                       ("\n✓ Đã áp dụng. Nếu taskbar chưa đổi ngay, đăng xuất/đăng nhập lại." if rc == 0
+                        else f"\n[!] Lỗi (mã {rc})."))
+        self._refresh_effects_label()
+
+    def _refresh_effects_label(self):
+        rc, out = run_cmd(["bytwx-effects", "status"], timeout=10)
+        on = False
+        if rc == 0:
+            on = "ĐANG CHẠY" in out
+        self.btn_effects.set_label("Hiệu ứng picom: Bật" if on else "Hiệu ứng picom: Tắt")
+
+    def _toggle_effects(self):
+        if not shutil.which("bytwx-effects"):
+            self._set_text(self.tv_devices, "[!] Chưa có lệnh 'bytwx-effects' (thuộc BytwX-Desktop).")
+            return
+        rc, out = run_cmd(["bytwx-effects", "status"], timeout=10)
+        want = "off" if (rc == 0 and "ĐANG CHẠY" in out) else "on"
+        rc, out = run_cmd(["bytwx-effects", want], timeout=30)
+        self._refresh_effects_label()
+        self._set_text(self.tv_devices, out or ("Đã bật hiệu ứng." if want == "on" else "Đã tắt hiệu ứng."))
+
+    # ---------- TAB: Gói việc làm ----------
+    def _tab_work_bundles(self) -> Gtk.Widget:
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, border_width=12)
+        lbl = Gtk.Label(xalign=0,
+                        label="Ba gói việc làm cài MỘT CHẠM: phần lõi nhẹ đã có trong ISO, phần nặng chỉ tải "
+                              "khi bạn bấm (APT + Flatpak). Cần mạng Internet; có thể mất 5–20 phút tùy mạng. "
+                              "Cài xong app có ngay trong menu ứng dụng — không cần khởi động lại.")
+        lbl.set_line_wrap(True)
+        box.pack_start(lbl, False, False, 0)
+        self.bundle_buttons: list[Gtk.Button] = []
+        for key, title, desc, _script in self.WORK_BUNDLES:
+            frame = Gtk.Frame(label=title)
+            inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, border_width=10)
+            d = Gtk.Label(xalign=0, label=desc)
+            d.set_line_wrap(True)
+            inner.pack_start(d, False, False, 0)
+            btn = Gtk.Button(label=f"Cài gói này (một chạm)")
+            btn.connect("clicked", lambda _b, k=key: self._install_bundle(k))
+            inner.pack_start(btn, False, False, 0)
+            self.bundle_buttons.append(btn)
+            frame.add(inner)
+            box.pack_start(frame, False, False, 0)
+        self.lbl_bundle = Gtk.Label(xalign=0, label="Chưa chọn gói nào.")
+        self.lbl_bundle.set_line_wrap(True)
+        box.pack_start(self.lbl_bundle, False, False, 0)
+        scroll, self.tv_bundle = self._textview()
+        box.pack_start(scroll, True, True, 0)
+        return box
+
+    def _install_bundle(self, key: str):
+        if self.busy:
+            return
+        bundle = next((b for b in self.WORK_BUNDLES if b[0] == key), None)
+        if bundle is None:
+            return
+        _k, title, _desc, script = bundle
+        dlg = Gtk.MessageDialog(parent=self, message_type=Gtk.MessageType.QUESTION,
+                                text=f"Cài {title}?", buttons=Gtk.ButtonsType.YES_NO)
+        dlg.format_secondary_text(
+            "Sẽ tải và cài nhiều ứng dụng nặng qua APT/Flatpak (cần mạng, có thể mất vài GB).\n"
+            "Những gói không có trong kho sẽ tự bỏ qua và ghi rõ trong log.\n"
+            "Tiếp tục?")
+        ok = dlg.run() == Gtk.ResponseType.YES
+        dlg.destroy()
+        if not ok:
+            return
+        self._set_text(self.tv_bundle, f"=== Bắt đầu cài {title} ===\n")
+        self.lbl_bundle.set_text("Đang cài… theo dõi log bên dưới (cửa sổ vẫn dùng bình thường).")
+        if not shutil.which("bytwx-bundles"):
+            self._set_text(self.tv_bundle, "[!] Thiếu lệnh /usr/bin/bytwx-bundles (thuộc gói bytwx-center).")
+            return
+        self._run_bg([(f"Cài gói việc làm: {title}", ["pkexec", "bytwx-bundles", key], 5400)],
+                     lambda: self.lbl_bundle.set_text(
+                         "✓ Xong (xem log). App đã cài có trong menu ứng dụng; mở lại Center nếu muốn."),
+                     self.tv_bundle, self.bundle_buttons)
 
     def _refresh_devices(self):
         parts = ["--- Âm thanh (pactl) ---"]
@@ -398,8 +558,11 @@ class CenterApp(Gtk.Window):
     def _tab_updates(self) -> Gtk.Widget:
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, border_width=12)
         row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        self.btn_check = Gtk.Button(label="Kiểm tra cập nhật")
-        self.btn_upgrade = Gtk.Button(label="Nâng cấp tất cả")
+        btn_new_update = Gtk.Button(label="Mở BytwX Update (khuyến nghị)")
+        btn_new_update.connect("clicked", lambda _b: self._launch("bytwx-update"))
+        row.pack_start(btn_new_update, False, False, 0)
+        self.btn_check = Gtk.Button(label="Kiểm tra cập nhật (APT)")
+        self.btn_upgrade = Gtk.Button(label="Nâng cấp APT")
         self.btn_hold = Gtk.Button(label="Gói BytwX đang giữ")
         self.btn_freshclam = Gtk.Button(label="Cập nhật DB ClamAV")
         self.btn_check.connect("clicked", lambda _b: self._check_updates())
@@ -409,6 +572,12 @@ class CenterApp(Gtk.Window):
         for b in (self.btn_check, self.btn_upgrade, self.btn_hold, self.btn_freshclam):
             row.pack_start(b, False, False, 0)
         box.pack_start(row, False, False, 0)
+        lbl_tip = Gtk.Label(xalign=0, label=(
+            "Khuyến nghị dùng BytwX Update: cập nhật MỘT CHỖ gồm gói BytwX (GitHub Release + xác minh SHA256), "
+            "APT, Flatpak, firmware & ClamAV; có thanh tiến độ, lịch sử và tạm ẩn 7 ngày. "
+            "Các nút bên dưới chỉ là công cụ APT dự phòng."))
+        lbl_tip.set_line_wrap(True)
+        box.pack_start(lbl_tip, False, False, 0)
         self.lbl_upd = Gtk.Label(xalign=0, label="Nhấn 'Kiểm tra cập nhật' để bắt đầu.")
         box.pack_start(self.lbl_upd, False, False, 0)
         self.lbl_clam = Gtk.Label(xalign=0, label=f"DB virus ClamAV: {clamav_db_status()}")
@@ -624,6 +793,47 @@ class CenterApp(Gtk.Window):
                 parts.append(f"vm.page-cluster = {fh.read().strip()}")
         except OSError:
             pass
+        # GPU (lspci) — thông tin nhanh card đồ họa + driver đang dùng
+        parts.append("\n--- GPU / đồ họa ---")
+        if shutil.which("lspci"):
+            rc, out = run_cmd(["lspci", "-nnk"], timeout=10)
+            if rc == 0:
+                blocks = out.split("\n\n")
+                gpu_blocks = [b for b in blocks if re.search(r"VGA compatible|3D controller|Display controller", b)]
+                parts.extend(gpu_blocks[:4] if gpu_blocks else ["(không thấy GPU rời/onboard qua lspci)"])
+        else:
+            parts.append("lspci chưa cài (gói pciutils)")
+        # Sức khỏe SSD/NVMe (SMART) — cần smartmontools + quyền đọc thiết bị block
+        parts.append("\n--- Sức khỏe ổ cứng (SMART) ---")
+        if not shutil.which("smartctl"):
+            parts.append("smartctl chưa cài (gói smartmontools) — cài để xem tuổi thọ SSD/NVMe")
+        else:
+            devs = sorted(set(glob.glob("/dev/nvme?n1") + glob.glob("/dev/sd[a-z]")))
+            if not devs:
+                parts.append("(không thấy ổ /dev/sdX hoặc /dev/nvmeXn1)")
+            for dev in devs:
+                rc, out = run_cmd(["smartctl", "-H", "-A", dev], timeout=10)
+                lines = out.splitlines()
+                health = next((l.strip() for l in lines if "overall-health" in l.lower()
+                               or "SMART Health Status" in l), "")
+                temp = next((l.strip() for l in lines if l.strip().startswith("Temperature:")), "")
+                life = next((l.strip() for l in lines
+                             if re.search(r"Percentage Used|Wear_Leveling_Count|Media_Wearout_Indicator", l)), "")
+                if rc in (0, 4, 64) and (health or life or temp):
+                    detail = " · ".join(x for x in (
+                        health.replace("SMART overall-health self-assessment test result: ", "Tình trạng: "),
+                        life, temp) if x)
+                    parts.append(f"  {dev}: {detail}")
+                elif rc == 127:
+                    parts.append(f"  {dev}: không chạy được smartctl")
+                else:
+                    parts.append(f"  {dev}: không đọc được SMART (cần chạy bằng quyền root hoặc ổ ảo hóa không hỗ trợ)")
+        parts.append("\n--- Nhiệt độ (lm-sensors) ---")
+        if shutil.which("sensors"):
+            rc, out = run_cmd(["sensors"], timeout=10)
+            parts.append(out if rc == 0 and out else "(không đọc được cảm biến)")
+        else:
+            parts.append("sensors chưa cài (gói lm-sensors)")
         parts.append("\n--- Dịch vụ then chốt ---")
         for unit in ("NetworkManager", "pipewire", "pulseaudio", "dbus",
                      "lightdm", "bluetooth", "ufw", "apparmor"):

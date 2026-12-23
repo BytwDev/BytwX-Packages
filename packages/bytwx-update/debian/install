@@ -1,0 +1,4 @@
+usr/bin/bytwx-update usr/bin
+usr/share/applications/bytwx-update.desktop usr/share/applications
+usr/lib/systemd/user/bytwx-update-check.service usr/lib/systemd/user
+usr/lib/systemd/user/bytwx-update-check.timer usr/lib/systemd/user

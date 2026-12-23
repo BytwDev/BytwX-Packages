@@ -1,0 +1,20 @@
+#!/bin/sh
+# postinst — bật timer kiểm tra cập nhật hằng ngày cho MỌI người dùng (user unit, không tự cài)
+set -e
+
+if command -v update-desktop-database >/dev/null 2>&1; then
+    update-desktop-database -q /usr/share/applications 2>/dev/null || true
+fi
+
+# User unit: systemctl --global enable tạo symlink trong /etc/systemd/user/...
+if command -v systemctl >/dev/null 2>&1; then
+    systemctl --global enable bytwx-update-check.timer 2>/dev/null || true
+fi
+# Dự phòng khi systemctl không chạy được (vd trong chroot build ISO)
+WANTS=/etc/systemd/user/timers.target.wants
+if [ ! -e "$WANTS/bytwx-update-check.timer" ] && [ -f /usr/lib/systemd/user/bytwx-update-check.timer ]; then
+    mkdir -p "$WANTS"
+    ln -sf /usr/lib/systemd/user/bytwx-update-check.timer "$WANTS/bytwx-update-check.timer" || true
+fi
+
+#DEBHELPER#

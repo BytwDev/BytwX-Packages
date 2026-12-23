@@ -1,0 +1,818 @@
+#!/usr/bin/env python3
+# language: Python 3 (PyGObject GTK3) · file: BytwX-Tools/bytwx-update/bytwx-update
+# BytwX Update 1.0 — trung tâm cập nhật HỢP NHẤT của BytwX (thay cho mintupdate):
+#   - Gói BytwX tự build : lấy GitHub Release mới nhất của BytwDev/BytwX-Packages,
+#                          BẮT BUỘC xác minh SHA256SUMS trước khi cài, giữ apt-mark hold.
+#   - APT                : apt-get update + apt-get -y upgrade (tôn trọng gói hold).
+#   - Flatpak            : flatpak update -y (nếu đã cài flatpak).
+#   - Firmware & antivirus: fwupd (refresh/update) + freshclam (DB ClamAV).
+# Giao diện: thẻ trạng thái lớn, nút Kiểm tra / Cập nhật tất cả, 4 nhóm chọn được, thanh tiến độ %,
+# log, lịch sử /var/log/apt/history.log, tạm ẩn 7 ngày, banner khởi động lại, snapshot Timeshift tùy chọn.
+# Chạy nền: bytwx-update --check [--notify]  (systemd user timer bytwx-update-check.timer gọi mỗi ngày).
+# Quyền root chỉ qua pkexec; app không chạy sudo.
+import datetime
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.error
+import urllib.request
+
+APP_ID = "bytwx-update"
+RELEASES_API = "https://api.github.com/repos/BytwDev/BytwX-Packages/releases/latest"
+STATE_DIR = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config")), "bytwx-update")
+PAUSE_FILE = os.path.join(STATE_DIR, "paused-until")
+TAG_FILE = "/var/lib/bytwx-update/bytwx-packages.tag"
+REBOOT_FLAG = "/var/run/reboot-required"
+HOLD_PKGS = ("bytwx-center", "bytwx-clean", "bytwx-firstboot", "bytwx-info",
+             "bytwx-security", "bytwx-update", "mintwelcome")
+
+APP_CSS = b"""
+window, dialog, notebook, notebook > stack, box { background-color: #17181c; color: #e6e6e6; }
+label { color: #e6e6e6; }
+button { background-image: none; background-color: #24262c; color: #e6e6e6;
+         border: 1px solid #3a3d46; border-radius: 6px; padding: 6px 14px; box-shadow: none; }
+button:hover { background-color: #2f323a; border-color: #5a5e69; }
+button:disabled { color: #6b6e76; background-color: #1d1f23; }
+button.suggested-action { background-color: #2f6feb; border-color: #4c8dff; color: #ffffff; }
+button.suggested-action:hover { background-color: #3b7bf5; }
+.card { background-color: #1e2026; border: 1px solid #2f323a; border-radius: 10px; padding: 14px; }
+.dim { color: #a8abb3; }
+.ok { color: #7ee787; }
+.warn { color: #f2cc60; }
+.err { color: #ff8a90; }
+.title { font-size: 20px; font-weight: bold; }
+progressbar trough { background-color: #101115; border-radius: 4px; min-height: 8px; }
+progressbar progress { background-color: #4c8dff; border-radius: 4px; min-height: 8px; }
+textview, textview text { background-color: #101115; color: #d7d9de; caret-color: #ffffff; }
+scrolledwindow { border: 1px solid #2b2d34; border-radius: 4px; }
+checkbutton { color: #e6e6e6; }
+"""
+
+
+def run_cmd(args, timeout=30):
+    try:
+        p = subprocess.run(args, capture_output=True, text=True, timeout=timeout,
+                           errors="replace")
+        return p.returncode, (p.stdout + p.stderr).strip()
+    except FileNotFoundError:
+        return 127, f"Không tìm thấy lệnh: {args[0]}"
+    except subprocess.TimeoutExpired:
+        return 124, "Quá thời gian chờ"
+    except Exception as exc:  # noqa: BLE001
+        return 1, str(exc)
+
+
+def installed_version(pkg):
+    rc, out = run_cmd(["dpkg-query", "-W", "-f=${Version}", pkg], timeout=8)
+    return out.strip() if rc == 0 and out.strip() else ""
+
+
+def read_pause():
+    """Trả về (đang_tạm_ẩn: bool, chuỗi_mô_tả)."""
+    try:
+        with open(PAUSE_FILE, encoding="utf-8") as fh:
+            until = float(fh.read().strip())
+    except (OSError, ValueError):
+        return False, ""
+    if until > time.time():
+        dt = datetime.datetime.fromtimestamp(until)
+        left = max(1, int((until - time.time()) // 86400) + (1 if (until - time.time()) % 86400 else 0))
+        return True, f"Đang tạm ẩn đến {dt.strftime('%d/%m/%Y %H:%M')} (còn ~{left} ngày)"
+    return False, ""
+
+
+def set_pause(days=7):
+    os.makedirs(STATE_DIR, exist_ok=True)
+    with open(PAUSE_FILE, "w", encoding="utf-8") as fh:
+        fh.write(str(time.time() + days * 86400))
+    return read_pause()
+
+
+def clear_pause():
+    try:
+        os.remove(PAUSE_FILE)
+    except OSError:
+        pass
+
+
+def local_tag():
+    try:
+        with open(TAG_FILE, encoding="utf-8") as fh:
+            return fh.read().strip()
+    except OSError:
+        return ""
+
+
+def apt_upgradable():
+    rc, out = run_cmd(["apt", "list", "--upgradable"], timeout=30)
+    if rc != 0:
+        return 0, []
+    lines = [l for l in out.splitlines() if "/" in l and "upgradable from:" in l]
+    return len(lines), lines
+
+
+def flatpak_updates():
+    if not shutil.which("flatpak"):
+        return None, []
+    rc, out = run_cmd(["flatpak", "remote-ls", "--updates", "--columns=application,version"], timeout=40)
+    if rc != 0:
+        return None, []
+    lines = [l for l in out.splitlines() if l.strip() and not l.startswith("Application")]
+    return len(lines), lines
+
+
+def fetch_github_release(timeout=25):
+    """Trả về dict {tag, assets: [{name,url,size}], manifest(optional)} hoặc raise."""
+    req = urllib.request.Request(RELEASES_API, headers={
+        "User-Agent": "BytwX-Update/1.0", "Accept": "application/vnd.github+json"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        data = json.load(resp)
+    if not isinstance(data, dict) or "assets" not in data:
+        raise RuntimeError("phản hồi GitHub API không hợp lệ (thiếu assets)")
+    tag = str(data.get("tag_name") or "").strip()
+    assets = [{"name": a.get("name", ""), "url": a.get("browser_download_url", ""),
+               "size": int(a.get("size") or 0)} for a in data.get("assets", [])]
+    info = {"tag": tag, "assets": assets, "deb": [a for a in assets if a["name"].endswith(".deb")],
+            "sums": next((a for a in assets if a["name"] == "SHA256SUMS"), None),
+            "manifest": None}
+    man = next((a for a in assets if a["name"] == "update-manifest.json"), None)
+    if man:
+        try:
+            mreq = urllib.request.Request(man["url"], headers={"User-Agent": "BytwX-Update/1.0"})
+            with urllib.request.urlopen(mreq, timeout=timeout) as resp:
+                info["manifest"] = json.load(resp)
+        except Exception:  # noqa: BLE001 — manifest chỉ là tùy chọn
+            info["manifest"] = None
+    return info
+
+
+def compare_versions(local, remote):
+    """So sánh thô kiểu dpkg nếu có thể; trả về True nếu remote khác local."""
+    if not local and remote:
+        return True
+    if not remote:
+        return False
+    if local == remote:
+        return False
+    rc_lt, _ = run_cmd(["dpkg", "--compare-versions", local, "lt", remote], timeout=5)
+    if rc_lt == 0:
+        return True
+    rc_gt, _ = run_cmd(["dpkg", "--compare-versions", remote, "lt", local], timeout=5)
+    if rc_gt == 0:
+        return False
+    # Không so sánh được (định dạng khác) => coi là có bản mới để người dùng chủ động cài lại
+    return local != remote
+
+
+def _deb_version(name, pkg):
+    """Lấy version từ tên asset kiểu '<pkg>_<version>_<arch>.deb'."""
+    if not name.startswith(pkg + "_") or not name.endswith(".deb"):
+        return ""
+    rest = name[len(pkg) + 1:-4]
+    return rest.rsplit("_", 1)[0] if "_" in rest else rest
+
+
+def check_bytwx_packages(info):
+    """Trả về (co_cap_nhat: bool, mô_tả). So phiên bản gói thật, không chỉ dựa vào tag."""
+    if not info:
+        return False, "chưa kiểm tra"
+    if not info.get("deb"):
+        return False, "Release mới nhất chưa có gói .deb"
+    tag = info.get("tag") or "?"
+    man = info.get("manifest") or {}
+    remote_ver = str(man.get("version") or "").strip()
+    if remote_ver:
+        for pkg in HOLD_PKGS:
+            has = any(a["name"].startswith(pkg + "_") for a in info["deb"])
+            if has:
+                cur = installed_version(pkg)
+                if compare_versions(cur, remote_ver):
+                    return True, f"Release {tag} có bản {remote_ver} (đang cài {cur or 'chưa có'})"
+        return False, f"Release {tag} — đã là bản mới nhất"
+    # Không có manifest: so version từng gói (lấy từ tên file .deb) với bản đang cài
+    newer: list[str] = []
+    compared = 0
+    for pkg in HOLD_PKGS:
+        asset = next((a for a in info["deb"] if a["name"].startswith(pkg + "_")), None)
+        if not asset:
+            continue
+        ver = _deb_version(asset["name"], pkg)
+        if not ver:
+            continue
+        compared += 1
+        cur = installed_version(pkg)
+        if not cur or compare_versions(cur, ver):
+            newer.append(f"{pkg} {cur or '(chưa cài)'} → {ver}")
+    if newer:
+        shown = "; ".join(newer[:4])
+        more = f" … (+{len(newer) - 4})" if len(newer) > 4 else ""
+        return True, f"Release {tag}: {shown}{more}"
+    if compared:
+        return False, f"Release {tag} — đã là bản mới nhất"
+    # Không so được theo phiên bản (tên asset lạ): dự phòng so tag đã cài
+    cur_tag = local_tag()
+    if cur_tag == tag:
+        return False, f"Release {tag} — đã là bản mới nhất"
+    return True, f"Có Release mới: {tag} ({len(info['deb'])} gói .deb)" + \
+                 (" (chưa cài bản nào từ GitHub)" if not cur_tag else f", đang cài {cur_tag}")
+
+
+def download_verified(info, dest, progress=None):
+    """Tải SHA256SUMS + mọi .deb của release, xác minh SHA256. Trả về (ok, msg, [đường dẫn deb])."""
+    if not info.get("sums"):
+        return False, "Release thiếu asset SHA256SUMS — từ chối cài (không xác minh được).", []
+    if not info.get("deb"):
+        return False, "Release không có gói .deb nào.", []
+    os.makedirs(dest, exist_ok=True)
+    hdr = {"User-Agent": "BytwX-Update/1.0"}
+
+    def fetch(url, path):
+        req = urllib.request.Request(url, headers=hdr)
+        with urllib.request.urlopen(req, timeout=120) as resp, open(path, "wb") as fh:
+            while True:
+                chunk = resp.read(65536)
+                if not chunk:
+                    break
+                fh.write(chunk)
+
+    sums_path = os.path.join(dest, "SHA256SUMS")
+    fetch(info["sums"]["url"], sums_path)
+    sums = {}
+    with open(sums_path, encoding="utf-8", errors="replace") as fh:
+        for line in fh:
+            parts = line.split()
+            if len(parts) >= 2:
+                sums[parts[1].lstrip("*")] = parts[0].lower()
+    deb_paths = []
+    total = max(1, len(info["deb"]))
+    for i, asset in enumerate(info["deb"]):
+        name = asset["name"]
+        expected = sums.get(name)
+        if not expected:
+            return False, f"SHA256SUMS không có dòng cho {name} — từ chối cài.", []
+        if progress:
+            progress(0.15 + 0.45 * i / total, f"Đang tải {name}…")
+        path = os.path.join(dest, name)
+        fetch(asset["url"], path)
+        rc, out = run_cmd(["sha256sum", path], timeout=60)
+        actual = out.split()[0].lower() if rc == 0 and out else ""
+        if actual != expected:
+            return False, f"SHA256 KHÔNG khớp cho {name} (mong đợi {expected[:12]}…, nhận {actual[:12]}…) — hủy cài.", []
+        deb_paths.append(path)
+    return True, f"Đã tải + xác minh SHA256 {len(deb_paths)} gói .deb.", deb_paths
+
+
+def root_script(script, progress=None, log=None, timeout=3600, phase=(0.0, 1.0)):
+    """Chạy script bash qua pkexec, phát log theo dòng."""
+    p = subprocess.Popen(["pkexec", "bash", "-c", script], stdout=subprocess.PIPE,
+                         stderr=subprocess.STDOUT, text=True, errors="replace")
+    lines = 0
+    start = time.time()
+    assert p.stdout is not None
+    for line in p.stdout:
+        lines += 1
+        if log:
+            log(line)
+        if progress:
+            frac = min(0.95, lines / 60.0)
+            progress(phase[0] + (phase[1] - phase[0]) * frac, "")
+        if time.time() - start > timeout:
+            p.kill()
+            if log:
+                log("[!] Quá thời gian chờ — đã dừng.\n")
+            return 124
+    return p.wait()
+
+
+# ---------------------------------------------------------------------------
+# CLI chạy nền (systemd user timer)
+# ---------------------------------------------------------------------------
+def cli_check(notify=False):
+    paused, _ = read_pause()
+    if paused:
+        return 0
+    items = []
+    try:
+        info = fetch_github_release(timeout=20)
+        has, _desc = check_bytwx_packages(info)
+        if has:
+            items.append(f"BytwX: {info.get('tag', '?')}")
+    except Exception as exc:  # noqa: BLE001
+        print(f"[bytwx-update] không kiểm tra được GitHub: {exc}", file=sys.stderr)
+    n_apt, _ = apt_upgradable()
+    if n_apt:
+        items.append(f"APT: {n_apt} gói")
+    n_fp, _ = flatpak_updates()
+    if n_fp:
+        items.append(f"Flatpak: {n_fp} app")
+    if os.path.exists(REBOOT_FLAG):
+        items.append("cần khởi động lại")
+    if items and notify and shutil.which("notify-send"):
+        run_cmd(["notify-send", "-a", "BytwX Update", "-i", "bytwx-logo",
+                 "Có bản cập nhật cho BytwX", " · ".join(items) + "\nMở BytwX Update để cài."], timeout=10)
+    print("[bytwx-update] " + ("; ".join(items) if items else "mọi thứ đã mới nhất"))
+    return 0
+
+
+# ---------------------------------------------------------------------------
+# GUI
+# ---------------------------------------------------------------------------
+def launch_gui():
+    import gi
+    gi.require_version("Gtk", "3.0")
+    from gi.repository import Gdk, GLib, Gtk
+
+    class UpdateApp(Gtk.Window):
+        def __init__(self):
+            super().__init__(title=f"BytwX Update — {os.uname().nodename if hasattr(os, 'uname') else ''}".strip(" —"))
+            self.set_default_size(900, 680)
+            self.set_border_width(14)
+            self.busy = False
+            self.release_info = None
+            self.counts = {"bytwx": (False, "chưa kiểm tra"), "apt": (0, "chưa kiểm tra"),
+                           "flatpak": (None, "chưa kiểm tra")}
+            self._build_css()
+            self._build_ui()
+            self.connect("destroy", Gtk.main_quit)
+            self._refresh_header()
+            self.show_all()
+
+        # ---------- CSS ----------
+        def _build_css(self):
+            try:
+                prov = Gtk.CssProvider()
+                prov.load_from_data(APP_CSS)
+                scr = Gdk.Screen.get_default()
+                if scr is not None:
+                    Gtk.StyleContext.add_provider_for_screen(scr, prov, Gtk.STYLE_PROVIDER_PRIORITY_USER)
+            except Exception:  # noqa: BLE001
+                pass
+
+        # ---------- UI ----------
+        def _build_ui(self):
+            outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+            self.add(outer)
+
+            # Banner khởi động lại
+            self.banner = Gtk.Revealer()
+            bb = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+            bb.get_style_context().add_class("card")
+            bl = Gtk.Label(xalign=0, label="⟳  Hệ thống yêu cầu KHỞI ĐỘNG LẠI để hoàn tất cập nhật (kernel/driver).")
+            bl.get_style_context().add_class("warn")
+            bb.pack_start(bl, True, True, 0)
+            self.btn_reboot = Gtk.Button(label="Khởi động lại…")
+            self.btn_reboot.connect("clicked", self._on_reboot)
+            bb.pack_end(self.btn_reboot, False, False, 0)
+            self.banner.add(bb)
+            outer.pack_start(self.banner, False, False, 0)
+
+            # Thẻ trạng thái lớn
+            card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+            card.get_style_context().add_class("card")
+            self.lbl_title = Gtk.Label(xalign=0, label="BytwX Update")
+            self.lbl_title.get_style_context().add_class("title")
+            card.pack_start(self.lbl_title, False, False, 0)
+            self.lbl_status = Gtk.Label(xalign=0, label="Nhấn 'Kiểm tra cập nhật' để bắt đầu.")
+            self.lbl_status.set_line_wrap(True)
+            card.pack_start(self.lbl_status, False, False, 0)
+            self.lbl_pause = Gtk.Label(xalign=0, label="")
+            self.lbl_pause.set_line_wrap(True)
+            self.lbl_pause.get_style_context().add_class("dim")
+            card.pack_start(self.lbl_pause, False, False, 0)
+            outer.pack_start(card, False, False, 0)
+
+            # Nút hành động
+            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+            self.btn_check = Gtk.Button(label="Kiểm tra cập nhật")
+            self.btn_check.connect("clicked", lambda _b: self.start_check())
+            self.btn_all = Gtk.Button(label="Cập nhật tất cả")
+            self.btn_all.get_style_context().add_class("suggested-action")
+            self.btn_all.connect("clicked", lambda _b: self.start_update(only=None))
+            self.btn_pause = Gtk.Button(label="Tạm ẩn 7 ngày")
+            self.btn_pause.connect("clicked", lambda _b: self.toggle_pause())
+            for b in (self.btn_check, self.btn_all, self.btn_pause):
+                row.pack_start(b, False, False, 0)
+            self.chk_snapshot = Gtk.CheckButton(label="Tạo snapshot Timeshift trước khi cập nhật (khuyến nghị)")
+            self.chk_snapshot.set_active(shutil.which("timeshift") is not None)
+            self.chk_snapshot.set_sensitive(shutil.which("timeshift") is not None)
+            row.pack_end(self.chk_snapshot, False, False, 0)
+            outer.pack_start(row, False, False, 0)
+
+            # 4 nhóm cập nhật
+            grid = Gtk.Grid(column_spacing=20, row_spacing=6, border_width=2)
+            self.groups = {}
+            specs = [
+                ("bytwx", "Gói BytwX (GitHub Release) — xác minh SHA256, giữ apt-mark hold"),
+                ("apt", "APT — gói hệ thống Mint/Ubuntu (tôn trọng gói đang hold)"),
+                ("flatpak", "Flatpak — ứng dụng Flathub đã cài (nếu có)"),
+                ("fw", "Firmware (fwupd) & cơ sở dữ liệu virus ClamAV (freshclam)"),
+            ]
+            for i, (key, label) in enumerate(specs):
+                chk = Gtk.CheckButton(label=label)
+                chk.set_active(True)
+                self.groups[key] = chk
+                grid.attach(chk, 0, i, 2, 1)
+                btn = Gtk.Button(label="Chỉ cập nhật nhóm này")
+                btn.set_size_request(190, -1)
+                btn.connect("clicked", lambda _b, k=key: self.start_update(only=k))
+                grid.attach(btn, 2, i, 1, 1)
+            outer.pack_start(grid, False, False, 0)
+
+            # Tiến độ + log + lịch sử
+            self.progress = Gtk.ProgressBar()
+            self.progress.set_show_text(True)
+            self.progress.set_text("Sẵn sàng")
+            outer.pack_start(self.progress, False, False, 0)
+
+            nb = Gtk.Notebook()
+            nb.set_vexpand(True)
+            self.tv_log = self._make_textview("Nhật ký cập nhật sẽ hiện ở đây.\n"
+                                              "Thứ tự khi bấm 'Cập nhật tất cả': snapshot Timeshift (nếu chọn) → "
+                                              "BytwX Packages → APT → Flatpak → Firmware/ClamAV.\n")
+            nb.append_page(self._scrolled(self.tv_log), Gtk.Label(label="Nhật ký"))
+            self.tv_hist = self._make_textview("")
+            nb.append_page(self._scrolled(self.tv_hist), Gtk.Label(label="Lịch sử APT"))
+            self.tv_info = self._make_textview("")
+            nb.append_page(self._scrolled(self.tv_info), Gtk.Label(label="Thông tin"))
+            self.nb = nb
+            outer.pack_start(nb, True, True, 0)
+
+            # Hàng nút phụ
+            bottom = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+            for label, prog in (("Trình quản lý Driver", "mintdrivers"),
+                                ("fwupd (GUI)", "gnome-firmware"),
+                                ("ClamAV (BytwX Security)", "bytwx-security"),
+                                ("Lịch sử APT", None)):
+                b = Gtk.Button(label=label)
+                if prog:
+                    b.connect("clicked", lambda _b, p=prog: self._launch(p))
+                else:
+                    b.connect("clicked", lambda _b: self._load_history())
+                bottom.pack_start(b, False, False, 0)
+            self.lbl_bottom = Gtk.Label(xalign=1, label="")
+            self.lbl_bottom.get_style_context().add_class("dim")
+            bottom.pack_end(self.lbl_bottom, True, True, 0)
+            outer.pack_start(bottom, False, False, 0)
+
+        @staticmethod
+        def _make_textview(text=""):
+            tv = Gtk.TextView(editable=False, cursor_visible=False,
+                              wrap_mode=Gtk.WrapMode.WORD_CHAR)
+            tv.set_monospace(True)
+            tv.get_buffer().set_text(text)
+            return tv
+
+        @staticmethod
+        def _scrolled(child):
+            sc = Gtk.ScrolledWindow()
+            sc.set_vexpand(True)
+            sc.add(child)
+            return sc
+
+        # ---------- tiện ích ----------
+        def _ui(self, fn, *a):
+            GLib.idle_add(fn, *a)
+
+        def log(self, text):
+            buf = self.tv_log.get_buffer()
+            buf.insert(buf.get_end_iter(), text)
+
+        def set_progress(self, frac, text=""):
+            self.progress.set_fraction(max(0.0, min(1.0, frac)))
+            self.progress.set_text(f"{int(frac * 100)}% {text}".strip())
+
+        def _lock(self, locked):
+            self.busy = locked
+            for b in (self.btn_check, self.btn_all, self.btn_pause):
+                b.set_sensitive(not locked)
+            for chk in self.groups.values():
+                chk.set_sensitive(not locked)
+
+        def _refresh_header(self):
+            paused, desc = read_pause()
+            if os.path.exists(REBOOT_FLAG):
+                self.banner.set_reveal_child(True)
+            else:
+                self.banner.set_reveal_child(False)
+            if paused:
+                self.lbl_pause.set_text("⏸  " + desc + " — bấm 'Tạm ẩn 7 ngày' để bỏ tạm ẩn.")
+                self.btn_pause.set_label("Bỏ tạm ẩn")
+            else:
+                self.lbl_pause.set_text("")
+                self.btn_pause.set_label("Tạm ẩn 7 ngày")
+            self.lbl_bottom.set_text("Phiên bản BytwX: " + self._os_version())
+
+        @staticmethod
+        def _os_version():
+            try:
+                with open("/etc/os-release", encoding="utf-8") as fh:
+                    for line in fh:
+                        if line.startswith("PRETTY_NAME="):
+                            return line.split("=", 1)[1].strip().strip('"')
+            except OSError:
+                pass
+            return "BytwX"
+
+        def _launch(self, prog):
+            if not shutil.which(prog):
+                self.log(f"\n[!] '{prog}' chưa cài trên hệ thống.\n")
+                return
+            subprocess.Popen([prog], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+        def _on_reboot(self):
+            dlg = Gtk.MessageDialog(parent=self, message_type=Gtk.MessageType.QUESTION,
+                                    text="Khởi động lại máy ngay?",
+                                    buttons=Gtk.ButtonsType.YES_NO)
+            dlg.format_secondary_text("Hãy lưu mọi công việc đang mở trước khi khởi động lại.")
+            ok = dlg.run() == Gtk.ResponseType.YES
+            dlg.destroy()
+            if ok:
+                subprocess.Popen(["systemctl", "reboot"])
+
+        def toggle_pause(self):
+            paused, _ = read_pause()
+            if paused:
+                clear_pause()
+                self.lbl_status.set_text("Đã bỏ tạm ẩn — có thể kiểm tra cập nhật trở lại.")
+            else:
+                set_pause(7)
+                self.lbl_status.set_text("Đã tạm ẩn thông báo cập nhật trong 7 ngày.")
+            self._refresh_header()
+
+        def _load_history(self):
+            self.nb.set_current_page(1)
+            try:
+                with open("/var/log/apt/history.log", encoding="utf-8", errors="replace") as fh:
+                    lines = fh.readlines()
+                txt = "".join(lines[-120:]) or "(chưa có lịch sử APT)"
+            except OSError as exc:
+                txt = f"Không đọc được /var/log/apt/history.log: {exc}"
+            self.tv_hist.get_buffer().set_text(txt)
+
+        # ---------- kiểm tra ----------
+        def start_check(self):
+            if self.busy:
+                return
+            paused, _ = read_pause()
+            if paused:
+                self.lbl_status.set_text("Đang tạm ẩn cập nhật — bấm 'Bỏ tạm ẩn' trước khi kiểm tra.")
+                return
+            self._lock(True)
+            self.nb.set_current_page(0)
+            self.set_progress(0.0, "Đang kiểm tra…")
+            self.lbl_status.set_text("Đang kiểm tra GitHub Release, APT, Flatpak…")
+            self.tv_log.get_buffer().set_text("")
+
+            def worker():
+                try:
+                    self._ui(self.set_progress, 0.1, "GitHub Release…")
+                    try:
+                        info = fetch_github_release()
+                        self.release_info = info
+                        has_b, desc_b = check_bytwx_packages(info)
+                        self.counts["bytwx"] = (has_b, desc_b)
+                    except Exception as exc:  # noqa: BLE001
+                        self.counts["bytwx"] = (False, f"không kiểm tra được GitHub: {exc}")
+                    self._ui(self.set_progress, 0.45, "APT…")
+                    n_apt, apt_lines = apt_upgradable()
+                    self.counts["apt"] = (n_apt, f"{n_apt} gói có thể nâng cấp")
+                    self._ui(self.set_progress, 0.75, "Flatpak…")
+                    n_fp, fp_lines = flatpak_updates()
+                    self.counts["flatpak"] = (n_fp, "chưa cài flatpak" if n_fp is None
+                                              else f"{n_fp} app có bản mới")
+                    self._ui(self._check_done, apt_lines, fp_lines)
+                except Exception as exc:  # noqa: BLE001
+                    self._ui(self._check_failed, str(exc))
+
+            threading.Thread(target=worker, daemon=True).start()
+
+        def _check_done(self, apt_lines, fp_lines):
+            has_b, desc_b = self.counts["bytwx"]
+            n_apt, desc_apt = self.counts["apt"]
+            n_fp, desc_fp = self.counts["flatpak"]
+            total = (1 if has_b else 0) + (n_apt or 0) + (n_fp or 0)
+            if total == 0:
+                self.lbl_title.set_text("Mọi thứ đã mới nhất ✓")
+                self.lbl_status.set_text(f"BytwX: {desc_b} · APT: {desc_apt} · Flatpak: {desc_fp}")
+            else:
+                self.lbl_title.set_text(f"Có {total} cập nhật đang chờ")
+                self.lbl_status.set_text(f"BytwX: {desc_b} · APT: {desc_apt} · Flatpak: {desc_fp}")
+            info_lines = [
+                f"BytwX Packages : {desc_b}",
+                f"APT            : {desc_apt}",
+                f"Flatpak        : {desc_fp}",
+                f"fwupd          : {'có' if shutil.which('fwupdmgr') else 'chưa cài'}",
+                f"freshclam      : {'có' if shutil.which('freshclam') else 'chưa cài'}",
+                f"Timeshift      : {'có' if shutil.which('timeshift') else 'chưa cài'}",
+                f"Gói BytwX hold : {' '.join(HOLD_PKGS)}",
+                "",
+                "APT có thể nâng cấp:",
+            ] + (apt_lines[:60] or ["  (không có)"]) + ["", "Flatpak có bản mới:"] + (fp_lines[:60] or ["  (không có)"])
+            self.tv_info.get_buffer().set_text("\n".join(info_lines))
+            self.set_progress(1.0, "Kiểm tra xong")
+            self._lock(False)
+            self._refresh_header()
+
+        def _check_failed(self, msg):
+            self.lbl_status.set_text("Lỗi kiểm tra: " + msg)
+            self.set_progress(0.0, "Lỗi")
+            self._lock(False)
+
+        # ---------- cập nhật ----------
+        def start_update(self, only=None):
+            if self.busy:
+                return
+            self._lock(True)
+            self.nb.set_current_page(0)
+            self.tv_log.get_buffer().set_text("")
+            self.set_progress(0.0, "Chuẩn bị…")
+            if only is None:
+                selected = [k for k, chk in self.groups.items() if chk.get_active()]
+            else:
+                selected = [only]
+            if not selected:
+                self.lbl_status.set_text("Chưa chọn nhóm cập nhật nào.")
+                self._lock(False)
+                return
+            snapshot = bool(self.chk_snapshot.get_active() and self.chk_snapshot.get_sensitive())
+            self.lbl_status.set_text("Đang cập nhật — không tắt máy. Tiến độ ở thanh bên dưới.")
+            threading.Thread(target=self._update_worker, args=(selected, snapshot), daemon=True).start()
+
+        def _update_worker(self, selected, snapshot):
+            def log(line):
+                self._ui(self.log, line)
+
+            def progress(frac, text):
+                self._ui(self.set_progress, frac, text)
+
+            rc_all = 0
+            n_steps = len(selected) + (1 if snapshot else 0)
+            step = 0
+            log("=== BytwX Update ===\n")
+
+            def run_phase(title, fn):
+                nonlocal step, rc_all
+                lo = step / n_steps
+                hi = (step + 1) / n_steps
+                step += 1
+                log(f"\n===== {title} =====\n")
+                progress(lo, title)
+                try:
+                    rc = fn(lo, hi)
+                except Exception as exc:  # noqa: BLE001
+                    log(f"[!] {title}: {exc}\n")
+                    rc = 1
+                if rc != 0:
+                    rc_all = rc
+                    log(f"[mã thoát {rc}] {title}\n")
+                progress(hi, f"xong: {title}" if rc == 0 else f"lỗi: {title}")
+                return rc
+
+            # 0) Snapshot Timeshift
+            if snapshot:
+                def do_snapshot(lo, hi):
+                    if not shutil.which("timeshift"):
+                        log("  (chưa cài timeshift — bỏ qua snapshot)\n")
+                        return 0
+                    return root_script(
+                        "timeshift --create --comments 'BytwX Update: trước cập nhật' 2>&1 | tail -n 30",
+                        progress=progress, log=log, timeout=1800, phase=(lo, hi))
+                run_phase("Timeshift snapshot", do_snapshot)
+
+            # 1) Gói BytwX
+            if "bytwx" in selected:
+                def do_bytwx(lo, hi):
+                    info = self.release_info
+                    if info is None:
+                        try:
+                            info = fetch_github_release()
+                        except Exception as exc:  # noqa: BLE001
+                            log(f"[!] Không gọi được GitHub API: {exc}\n")
+                            return 1
+                        self.release_info = info
+                    tag = info.get("tag") or "?"
+                    log(f"Release mới nhất: {tag}\n")
+                    tmp = tempfile.mkdtemp(prefix="bytwx-update-")
+                    try:
+                        def dl_progress(frac, text):
+                            progress(lo + (hi - lo) * max(0.0, min(1.0, frac)), text)
+                        ok, msg, debs = download_verified(info, tmp, dl_progress)
+                        log(msg + "\n")
+                        if not ok:
+                            return 1
+                        if not debs:
+                            return 0
+                        log("Cài .deb bằng apt-get (giữ nguyên apt-mark hold cho gói BytwX)…\n")
+                        # apt-get install file .deb sẽ tự kéo dependency còn thiếu; --allow-change-held-packages
+                        # cho phép nâng cấp gói đang hold, sau đó hold lại ngay.
+                        quoted = " ".join("'" + p.replace("'", "'\\''") + "'" for p in debs)
+                        hold_list = " ".join(HOLD_PKGS)
+                        script = (
+                            "set -e; export DEBIAN_FRONTEND=noninteractive; "
+                            f"apt-get install -y --allow-change-held-packages {quoted}; "
+                            f"for p in {hold_list}; do dpkg -s \"$p\" >/dev/null 2>&1 && apt-mark hold \"$p\" >/dev/null; done; "
+                            "mkdir -p /var/lib/bytwx-update; "
+                            f"printf '%s\\n' '{tag}' > {TAG_FILE}; "
+                            "apt-get -f install -y >/dev/null 2>&1 || true"
+                        )
+                        return root_script(script, progress=progress, log=log, timeout=2400, phase=(lo, hi))
+                    finally:
+                        shutil.rmtree(tmp, ignore_errors=True)
+                run_phase("Gói BytwX (GitHub Release + SHA256SUMS)", do_bytwx)
+
+            # 2) APT
+            if "apt" in selected:
+                def do_apt(lo, hi):
+                    script = ("set -o pipefail; export DEBIAN_FRONTEND=noninteractive; "
+                              "apt-get update -y && apt-get -y upgrade")
+                    return root_script(script, progress=progress, log=log, timeout=3600, phase=(lo, hi))
+                run_phase("APT (apt-get update && upgrade)", do_apt)
+
+            # 3) Flatpak
+            if "flatpak" in selected:
+                def do_flatpak(lo, hi):
+                    if not shutil.which("flatpak"):
+                        log("  (chưa cài flatpak — bỏ qua)\n")
+                        return 0
+                    script = ("set -o pipefail; flatpak update -y --noninteractive --appstream 2>&1; "
+                              "flatpak update -y --noninteractive 2>&1")
+                    return root_script(script, progress=progress, log=log, timeout=3600, phase=(lo, hi))
+                run_phase("Flatpak", do_flatpak)
+
+            # 4) Firmware + ClamAV
+            if "fw" in selected:
+                def do_fw(lo, hi):
+                    rc = 0
+                    if shutil.which("freshclam"):
+                        log("-- ClamAV freshclam --\n")
+                        r = root_script("freshclam --stdout", progress=progress, log=log,
+                                        timeout=1800, phase=(lo, (lo + hi) / 2))
+                        if r != 0:
+                            rc = r
+                    else:
+                        log("  (chưa cài freshclam — bỏ qua)\n")
+                    if shutil.which("fwupdmgr"):
+                        log("\n-- fwupd --\n")
+                        r = root_script("fwupdmgr refresh --force 2>&1; fwupdmgr get-updates 2>&1 | tail -n 40",
+                                        progress=progress, log=log, timeout=600,
+                                        phase=((lo + hi) / 2, hi))
+                        if r != 0 and rc == 0:
+                            rc = r
+                        log("  (muốn cài firmware: mở 'fwupd (GUI)' hoặc chạy: sudo fwupdmgr update)\n")
+                    else:
+                        log("  (chưa cài fwupdmgr — bỏ qua)\n")
+                    return rc
+                run_phase("Firmware & ClamAV", do_fw)
+
+            self._ui(self._update_done, rc_all)
+
+        def _update_done(self, rc):
+            if rc == 0:
+                self.lbl_status.set_text("✓ Cập nhật xong. Nếu có kernel/driver mới, banner khởi động lại sẽ hiện ở trên.")
+            else:
+                self.lbl_status.set_text(f"Hoàn tất với một số lỗi (mã {rc}) — xem Nhật ký. Các nhóm khác vẫn đã chạy.")
+            self.set_progress(1.0, "Hoàn tất" if rc == 0 else "Có lỗi — xem nhật ký")
+            self._lock(False)
+            self._refresh_header()
+            # Cập nhật lại số liệu hiển thị (không tự chạy mạng)
+            self.counts["bytwx"] = (False, "đã chạy cập nhật — bấm Kiểm tra để xem lại")
+            self.counts["apt"] = (0, "đã chạy cập nhật — bấm Kiểm tra để xem lại")
+            self.counts["flatpak"] = (0, "đã chạy cập nhật — bấm Kiểm tra để xem lại")
+            self._load_history_throttled()
+
+        def _load_history_throttled(self):
+            try:
+                with open("/var/log/apt/history.log", encoding="utf-8", errors="replace") as fh:
+                    self.tv_hist.get_buffer().set_text("".join(fh.readlines()[-120:]))
+            except OSError:
+                pass
+
+    app = UpdateApp()
+    Gtk.main()
+
+
+def main():
+    args = sys.argv[1:]
+    if "--check" in args:
+        return cli_check(notify="--notify" in args)
+    if "--help" in args or "-h" in args:
+        print("BytwX Update 1.0\n"
+              "  bytwx-update               mở giao diện cập nhật hợp nhất\n"
+              "  bytwx-update --check       kiểm tra nhanh (dùng cho systemd timer)\n"
+              "  bytwx-update --check --notify  kiểm tra + báo bằng notify-send nếu có bản mới")
+        return 0
+    try:
+        launch_gui()
+    except Exception as exc:  # noqa: BLE001
+        print(f"Không mở được BytwX Update: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

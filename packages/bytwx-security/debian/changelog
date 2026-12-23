@@ -1,3 +1,12 @@
+bytwx-security (0.5+bytwx1) adrien; urgency=medium
+
+  * BytwX 0.2: mở rộng sysctl bảo mật — thêm hạn mức inotify cho IDE/watcher
+    (fs.inotify.max_user_watches=524288, max_user_instances=1024) và BBR + fq
+    (net.core.default_qdisc=fq, net.ipv4.tcp_congestion_control=bbr) cho mạng yếu
+  * bytwx-hardening-setup ghi các khóa mới này; tab Kiểm tra đối chiếu đủ khóa
+
+ -- Bytw <duonghoangkkirru138dz@gmail.com>  Wed, 23 Dec 2026 14:40:00 +0000
+
 bytwx-security (0.4+bytwx1) adrien; urgency=medium
 
   * BytwX 0.2: thêm tab "Kiểm tra" chẩn đoán bảo mật (UFW, AppArmor, mức khớp

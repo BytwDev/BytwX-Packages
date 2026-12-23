@@ -1,10 +1,10 @@
-﻿[Desktop Entry]
+[Desktop Entry]
 Type=Application
 Version=1.0
 Name=BytwX Center
 GenericName=System Center
-Comment=Thiáº¿t bá»‹, cáº­p nháº­t, khĂ´i phá»¥c vĂ  tráº¡ng thĂ¡i há»‡ thá»‘ng BytwX
-Comment[vi]=Trung tĂ¢m váº­n hĂ nh BytwX: thiáº¿t bá»‹, cáº­p nháº­t, khĂ´i phá»¥c, há»‡ thá»‘ng
+Comment=Thiết bị, gói việc làm, cập nhật, dịch vụ, khôi phục và trạng thái hệ thống BytwX
+Comment[vi]=Trung tâm vận hành BytwX: thiết bị, gói việc làm, cập nhật, khôi phục, hệ thống
 Exec=bytwx-center
 Icon=bytwx-logo
 Terminal=false

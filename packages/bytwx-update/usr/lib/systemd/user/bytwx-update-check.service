@@ -1,0 +1,10 @@
+[Unit]
+Description=BytwX Update — kiểm tra cập nhật hằng ngày (không tự cài)
+Documentation=https://github.com/BytwDev/BytwX-OS
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/bytwx-update --check --notify
+Nice=10
+# Lỗi mạng chỉ ghi log, không đánh dấu unit failed
+SuccessExitStatus=0 1

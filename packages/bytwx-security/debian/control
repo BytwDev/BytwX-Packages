@@ -20,6 +20,6 @@ Description: BytwX Security — trung tâm bảo mật (quét ClamAV, firewall, 
  GUI quét virus chống quét nhầm (loại trừ mặc định + cấu hình regex),
  cập nhật DB virus bằng freshclam, quét nhanh Downloads/USB, cách ly/khôi phục file,
  quét /home định kỳ qua systemd timer, tự quét USB khi cắm qua udev,
- real-time on-access (chỉ /home, chỉ phát hiện), tinh chỉnh sysctl bảo mật mở rộng,
+ real-time on-access (chỉ /home, chỉ phát hiện), tinh chỉnh sysctl bảo mật mở rộng (kể cả inotify + BBR/fq),
  tab "Kiểm tra" chẩn đoán bảo mật (UFW, AppArmor, sysctl, ClamAV DB, SSH, cổng mạng)
  kèm nút khắc phục nhanh và chế độ dòng lệnh `bytwx-security --audit`.

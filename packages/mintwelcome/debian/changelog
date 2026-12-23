@@ -1,3 +1,14 @@
+mintwelcome (2.6.4+bytwx2) adrien; urgency=medium
+
+  * BytwX 0.2: giao diện mới "BytwX Welcome" — 5 thẻ (Thiết lập nhanh,
+    Phần cứng & Driver, Giao diện & Hiệu ứng, Gói việc làm, Cập nhật & An toàn)
+    dựng hoàn toàn bằng code GTK3 (không còn phụ thuộc mintwelcome.ui của Mint)
+  * Nút mở bytwx-firstboot --force, bytwx-layout, bytwx-effects, bytwx-bundles,
+    bytwx-update, bytwx-security, mintdrivers, Timeshift
+  * Giữ checkbox "Hiện khi đăng nhập" (cờ ~/.linuxmint/mintwelcome/norun.flag)
+
+ -- Bytw <duonghoangkkirru138dz@gmail.com>  Wed, 23 Dec 2026 15:30:00 +0000
+
 mintwelcome (2.6.4+bytwx1) adrien; urgency=medium
 
   * BytwX rebrand: dist_name -> BytwX, forum/documentation/contribute

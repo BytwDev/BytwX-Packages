@@ -7,4 +7,5 @@
 
 override_dh_fixperms:
 	dh_fixperms
-	chmod +x debian/bytwx-center/usr/bin/bytwx-center
+	chmod +x debian/bytwx-center/usr/bin/bytwx-center \
+	         debian/bytwx-center/usr/bin/bytwx-bundles

@@ -14,8 +14,11 @@ Depends: bash,
          gawk | mawk,
          hostname,
          ${misc:Depends}
-Recommends: zram-tools
+Recommends: zram-tools,
+            pciutils,
+            smartmontools
 Description: BytwX Info — thông tin hệ thống trong terminal
  Hiển thị logo BytwX cùng tên hệ điều hành, kernel, uptime, CPU, RAM,
- swap/zram, swappiness, dung lượng ổ đĩa /, IP nội bộ và desktop.
+ swap/zram, swappiness, dung lượng ổ đĩa /, sức khỏe SSD/NVMe (SMART),
+ GPU + driver, TCP congestion/qdisc, EarlyOOM, IP nội bộ và desktop.
  Chạy: bytwx-info (hoặc bytwx-info --pause khi mở từ menu).

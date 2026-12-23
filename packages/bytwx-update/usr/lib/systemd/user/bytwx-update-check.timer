@@ -1,0 +1,13 @@
+[Unit]
+Description=BytwX Update — chạy kiểm tra cập nhật mỗi ngày
+
+[Timer]
+# Chạy 1 lần sau khi đăng nhập (trễ 3 phút) và sau đó mỗi ngày; RandomDelay tránh dồn mạng
+OnStartupSec=3min
+OnUnitActiveSec=1d
+RandomizedDelaySec=30min
+Persistent=true
+Unit=bytwx-update-check.service
+
+[Install]
+WantedBy=timers.target

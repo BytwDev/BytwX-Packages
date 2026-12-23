@@ -1,0 +1,15 @@
+bytwx-update (1.0+bytwx1) adrien; urgency=medium
+
+  * Bản đầu tiên: BytwX Update — trung tâm cập nhật HỢP NHẤT
+  * Nhóm BytwX: tải Release mới nhất của BytwDev/BytwX-Packages, BẮT BUỘC xác minh
+    SHA256SUMS trước khi cài, cài bằng apt-get rồi apt-mark hold lại các gói BytwX
+  * Nhóm APT: apt-get update && apt-get upgrade (tôn trọng gói đang hold)
+  * Nhóm Flatpak: flatpak update (nếu đã cài flatpak)
+  * Nhóm Firmware & ClamAV: freshclam (DB virus) + fwupd refresh/get-updates
+  * Giao diện: thẻ trạng thái, Kiểm tra / Cập nhật tất cả, 4 nhóm chọn được,
+    tiến độ %, nhật ký, lịch sử APT, tạm ẩn 7 ngày, banner khởi động lại,
+    tùy chọn tạo snapshot Timeshift trước khi cập nhật
+  * systemd user timer bytwx-update-check.timer chạy kiểm tra hằng ngày
+    (bytwx-update --check --notify), không tự động cài
+
+ -- Bytw <duonghoangkkirru138dz@gmail.com>  Wed, 23 Dec 2026 15:20:00 +0000

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # language: bash · file: BytwX-Tools/bytwx-info/bytwx-info
-# BytwX Info — bảng thông tin hệ thống gọn trong terminal: logo BytwX + OS, kernel, CPU,
-# RAM, swap/zram, ổ đĩa, uptime. Chạy: bytwx-info   (menu: bytwx-info --pause)
+# BytwX Info 0.2 — bảng thông tin hệ thống gọn trong terminal: logo BytwX + OS, kernel, CPU,
+# RAM, swap/zram, ổ đĩa, GPU, sức khỏe SSD/NVMe (SMART), TCP congestion, uptime.
+# Chạy: bytwx-info   (menu: bytwx-info --pause)
 set -uo pipefail
 
 PAUSE=0
@@ -53,6 +54,39 @@ ip_line="$(hostname -I 2>/dev/null | awk '{print $1}' || true)"
 [ -n "$ip_line" ] || ip_line="(không có mạng)"
 desktop="${XDG_CURRENT_DESKTOP:-${DESKTOP_SESSION:-unknown}}"
 
+# GPU: card đầu tiên (VGA/3D/Display) từ lspci; driver đi kèm trong "Kernel driver in use"
+gpu_line="(không thấy GPU qua lspci)"
+if command -v lspci >/dev/null 2>&1; then
+  gpu_line="$(lspci -nnk 2>/dev/null | awk '
+    /VGA compatible|3D controller|Display controller/ {gpu=$0; sub(/^[^ ]+ /, "", gpu); show=1; drv=""; next}
+    show && /Kernel driver in use:/ {drv=$NF; show=0}
+    show && /^[^ \t]/ {show=0}
+    /Kernel driver in use:/ && gpu != "" && drv == "" {drv=$NF}
+    END {if (gpu != "") { if (drv != "") gpu = gpu " · driver " drv; print gpu } }' | head -n 1)"
+  [ -n "$gpu_line" ] || gpu_line="(không thấy GPU qua lspci)"
+fi
+
+# Sức khỏe SSD/NVMe: đọc SMART nếu có smartctl + quyền; không có thì ghi rõ "chưa rõ"
+disk_health="chưa đọc được (cần smartmontools + quyền root)"
+if command -v smartctl >/dev/null 2>&1; then
+  for dev in /dev/nvme0n1 /dev/sda; do
+    [ -e "$dev" ] || continue
+    s_out="$(smartctl -H -A "$dev" 2>/dev/null || true)"
+    [ -n "$s_out" ] || continue
+    s_state="$(printf '%s\n' "$s_out" | sed -n 's/.*overall-health self-assessment test result: *//p; s/.*SMART Health Status: *//p' | head -n 1)"
+    s_temp="$(printf '%s\n' "$s_out" | awk -F: '/^Temperature:/ {gsub(/^ +| +$/, "", $2); print $2; exit}')"
+    s_life="$(printf '%s\n' "$s_out" | awk '/Percentage Used|Wear_Leveling_Count|Media_Wearout_Indicator/ {gsub(/^ +| +$/, "", $0); print; exit}')"
+    [ -n "$s_state$s_temp$s_life" ] || continue
+    disk_health="${dev##*/}: ${s_state:-?}${s_life:+ · $s_life}${s_temp:+ · $s_temp}"
+    break
+  done
+fi
+
+tcp_cc="$(cat /proc/sys/net/ipv4/tcp_congestion_control 2>/dev/null || echo '?')"
+qdisc="$(cat /proc/sys/net/core/default_qdisc 2>/dev/null || echo '?')"
+earlyoom_line="chưa bật"
+if systemctl is-active --quiet earlyoom.service 2>/dev/null; then earlyoom_line="đang chạy ✓"; fi
+
 row() { printf '  %s%-11s%s %s\n' "$C_KEY" "$1" "$C_OFF" "$2"; }
 
 printf '\n'
@@ -71,6 +105,10 @@ row "Swap" "$swap_line"
 row "zram" "$zram_line"
 row "Swappiness" "$swappiness"
 row "Ổ đĩa /" "$disk_line"
+row "Sức khỏe ổ" "$disk_health"
+row "GPU" "$gpu_line"
+row "Mạng TCP" "congestion=$tcp_cc · qdisc=$qdisc"
+row "EarlyOOM" "$earlyoom_line"
 row "IP nội bộ" "$ip_line"
 row "Desktop" "$desktop"
 printf '  %s%s%s\n\n' "$C_DIM" "--------------------------------------------------------------" "$C_OFF"

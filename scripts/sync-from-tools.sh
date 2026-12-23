@@ -64,7 +64,14 @@ sync_file() {
 
 # --- bytwx-center ---
 sync_file "bytwx-center/bytwx-center"             "packages/bytwx-center/usr/bin/bytwx-center" 0755
+sync_file "bytwx-center/bytwx-bundles"            "packages/bytwx-center/usr/bin/bytwx-bundles" 0755
 sync_file "bytwx-center/data/bytwx-center.desktop" "packages/bytwx-center/usr/share/applications/bytwx-center.desktop"
+
+# --- bytwx-update ---
+sync_file "bytwx-update/bytwx-update"             "packages/bytwx-update/usr/bin/bytwx-update" 0755
+sync_file "bytwx-update/data/bytwx-update.desktop" "packages/bytwx-update/usr/share/applications/bytwx-update.desktop"
+sync_file "bytwx-update/systemd/bytwx-update-check.service" "packages/bytwx-update/usr/lib/systemd/user/bytwx-update-check.service"
+sync_file "bytwx-update/systemd/bytwx-update-check.timer"   "packages/bytwx-update/usr/lib/systemd/user/bytwx-update-check.timer"
 
 # --- bytwx-clean ---
 sync_file "bytwx-clean/bytwx-clean"               "packages/bytwx-clean/usr/bin/bytwx-clean" 0755

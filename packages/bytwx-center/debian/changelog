@@ -1,3 +1,16 @@
+bytwx-center (0.3+bytwx1) adrien; urgency=medium
+
+  * BytwX 0.2: thêm tab "Gói việc làm" — 3 gói cài một chạm (Dev, Đồ họa & Ảnh,
+    Sáng tạo & Văn phòng) qua bytwx-bundles (APT + Flatpak/Flathub), ISO vẫn gọn
+  * Tab Thiết bị: đổi bố cục taskbar Win11 / Docklike / Truyền thống (bytwx-layout)
+    và bật/tắt hiệu ứng picom (bytwx-effects)
+  * Tab Cập nhật: nút mở BytwX Update (công cụ hợp nhất), giữ công cụ APT dự phòng
+  * Tab Hệ thống: GPU (lspci -nnk), sức khỏe SSD/NVMe (smartctl), nhiệt độ (sensors)
+  * Tab Cài nhanh: thêm picom, docklike, Inkscape, Krita, Darktable, OBS, Kdenlive,
+    Audacity, Mission Center, LocalSend
+
+ -- Bytw <duonghoangkkirru138dz@gmail.com>  Wed, 23 Dec 2026 15:25:00 +0000
+
 bytwx-center (0.2+bytwx1) adrien; urgency=medium
 
   * BytwX 0.2: thêm tab "Cài nhanh" (APT + Flatpak theo nhu cầu, giữ ISO nhẹ)

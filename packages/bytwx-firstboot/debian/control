@@ -17,8 +17,11 @@ Recommends: timeshift,
             fcitx5-unikey,
             fonts-noto-color-emoji,
             firefox
-Description: BytwX First Boot — thiết lập ban đầu sau khi cài (chạy một lần)
- Màn hình chào GTK3 tự hiện một lần sau khi cài BytwX lên máy thật
- (không hiện ở live USB): chọn cài tiếng Việt + bộ gõ fcitx5-unikey + font,
- trình duyệt, codec media, công cụ terminal, tắt Bluetooth, snapshot Timeshift.
- ISO giữ gọn — ứng dụng nặng chỉ tải khi người dùng cần.
+Description: BytwX First Boot — trợ lý 4 bước sau khi cài (chạy một lần)
+ Trợ lý GTK3 tự hiện một lần sau khi cài BytwX lên máy thật (không hiện ở live USB):
+ (1) Ngôn ngữ & bàn phím (tiếng Việt, fcitx5-unikey, giờ Hà Nội, Firefox, codec),
+ (2) Phần cứng & nguồn (power-profiles-daemon, tắt Bluetooth, Driver Manager),
+ (3) Giao diện & tiện ích (bố cục taskbar Win11/Docklike/Truyền thống, picom,
+ gói việc làm), (4) An toàn & phục hồi (UFW, DB ClamAV lần đầu, snapshot Timeshift).
+ Mọi bước đều bỏ qua được; mục đã có sẵn thì tự bỏ qua. ISO giữ gọn — ứng dụng nặng
+ chỉ tải khi người dùng cần.

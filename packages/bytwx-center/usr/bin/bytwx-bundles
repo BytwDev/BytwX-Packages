@@ -1,0 +1,112 @@
+#!/usr/bin/env bash
+# language: bash · file: BytwX-Tools/bytwx-center/bytwx-bundles · target: /usr/bin/bytwx-bundles
+# BytwX Center 0.3 — cài "gói việc làm" một chạm (dùng bởi bytwx-center và bytwx-firstboot).
+#   bytwx-bundles dev       # công cụ lập trình nâng cao + VS Code (Flatpak)
+#   bytwx-bundles graphics  # GIMP, Inkscape, Krita, Darktable
+#   bytwx-bundles creator   # OnlyOffice, LocalSend, Mission Center, OBS, Kdenlive, Audacity
+#   bytwx-bundles --help
+# Cần quyền root (pkexec bytwx-bundles <gói>). Nguyên tắc: gói nào không có trong kho thì
+# cảnh báo và bỏ qua, KHÔNG làm gãy cả gói; Flatpak được cài + thêm Flathub nếu chưa có.
+# ISO BytwX vẫn gọn — các gói nặng chỉ tải khi người dùng bấm.
+set -uo pipefail
+
+export DEBIAN_FRONTEND=noninteractive
+say() { printf '%s\n' "$*"; }
+
+if [ "${1:-}" = "--help" ] || [ "${1:-}" = "-h" ] || [ -z "${1:-}" ]; then
+  sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'
+  exit 0
+fi
+BUNDLE="${1:-}"
+[ "$(id -u)" = 0 ] || { echo "Cần chạy bằng quyền root (pkexec bytwx-bundles $BUNDLE)." >&2; exit 1; }
+
+apt_one() {
+  # Cài 1 gói APT; đã có thì bỏ qua; lỗi thì cảnh báo và trả mã khác 0
+  local pkg="$1"
+  if dpkg -s "$pkg" >/dev/null 2>&1; then
+    say "  = $pkg (đã có sẵn)"
+    return 0
+  fi
+  if apt-get install -y --no-install-recommends "$pkg" 2>&1 | tail -n 8; then
+    say "  + $pkg"
+    return 0
+  fi
+  say "  - bỏ qua $pkg (không có trong kho hoặc cài lỗi)"
+  return 1
+}
+
+ensure_flatpak() {
+  if ! command -v flatpak >/dev/null 2>&1; then
+    say "== Cài Flatpak + thêm kho Flathub..."
+    apt-get update -y >/dev/null 2>&1 || true
+    apt_one flatpak || true
+  fi
+  if command -v flatpak >/dev/null 2>&1; then
+    flatpak remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo >/dev/null 2>&1 || true
+    return 0
+  fi
+  say "[CẢNH BÁO] Không cài được flatpak — bỏ qua các app Flatpak."
+  return 1
+}
+
+flatpak_one() {
+  local app="$1" name="$2"
+  if flatpak info --system "$app" >/dev/null 2>&1 || flatpak info --user "$app" >/dev/null 2>&1; then
+    say "  = $name ($app — đã có sẵn)"
+    return 0
+  fi
+  if flatpak install -y --noninteractive --system flathub "$app" 2>&1 | tail -n 10; then
+    say "  + $name ($app)"
+    return 0
+  fi
+  say "  - bỏ qua $name ($app — cài Flatpak lỗi)"
+  return 1
+}
+
+say "== Làm mới danh sách gói APT..."
+apt-get update -y >/dev/null 2>&1 || say "[CẢNH BÁO] apt-get update lỗi — vẫn thử cài từ cache."
+
+case "$BUNDLE" in
+  dev)
+    say "=== GÓI DEV — công cụ lập trình ==="
+    for p in git curl build-essential python3-venv python3-pip jq ripgrep fd-find bat eza btop; do
+      apt_one "$p" || true
+    done
+    # Starship prompt: có trong ISO dạng binary /usr/bin/starship; nếu thiếu mới thử gói APT
+    if [ -x /usr/bin/starship ] || command -v starship >/dev/null 2>&1; then
+      say "  = starship (đã có sẵn)"
+    else
+      apt_one starship || true
+    fi
+    for p in gh nodejs npm rustc cargo podman; do
+      apt_one "$p" || true
+    done
+    if ensure_flatpak; then
+      flatpak_one com.visualstudio.code "VS Code" || true
+    fi
+    ;;
+  graphics)
+    say "=== GÓI ĐỒ HỌA & ẢNH ==="
+    for p in gimp inkscape krita darktable; do
+      apt_one "$p" || true
+    done
+    ;;
+  creator)
+    say "=== GÓI SÁNG TẠO & VĂN PHÒNG ==="
+    for p in obs-studio kdenlive audacity; do
+      apt_one "$p" || true
+    done
+    if ensure_flatpak; then
+      flatpak_one org.onlyoffice.desktopeditors "OnlyOffice" || true
+      flatpak_one org.localsend.localsend_app "LocalSend" || true
+      flatpak_one io.missioncenter.MissionCenter "Mission Center" || true
+    fi
+    ;;
+  *)
+    say "[LỖI] Gói việc làm không hợp lệ: $BUNDLE (dùng: dev | graphics | creator)"
+    exit 2
+    ;;
+esac
+
+say "=== Hoàn tất gói '$BUNDLE'. App đã cài có trong menu ứng dụng (có thể cần đăng xuất/đăng nhập lại để thấy icon mới). ==="
+exit 0

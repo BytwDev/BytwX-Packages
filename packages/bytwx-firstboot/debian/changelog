@@ -1,3 +1,16 @@
+bytwx-firstboot (0.3+bytwx1) adrien; urgency=medium
+
+  * BytwX 0.2: đổi thành trợ lý 4 bước có thể quay lại / bỏ qua từng bước:
+    (1) Ngôn ngữ & bàn phím, (2) Phần cứng & nguồn (power-profiles-daemon, Bluetooth,
+    Driver Manager), (3) Giao diện & tiện ích (bố cục Win11/Docklike/Truyền thống,
+    picom, gói việc làm) qua bytwx-layout / bytwx-effects / bytwx-bundles,
+    (4) An toàn & phục hồi (UFW, DB ClamAV lần đầu, snapshot Timeshift)
+  * Mục nào đã có sẵn (đã cài/đã bật/đã có DB/snapshot) thì tự bỏ qua, không cài lại
+  * Sửa lỗi: nút "Bỏ qua bước này" không còn áp dụng nhầm lựa chọn của bước bị bỏ qua;
+    nút "Hoàn tất" không nối trùng handler với "Tiếp tục"
+
+ -- Bytw <duonghoangkkirru138dz@gmail.com>  Wed, 23 Dec 2026 15:15:00 +0000
+
 bytwx-firstboot (0.2+bytwx1) adrien; urgency=medium
 
   * BytwX 0.2: thiết lập tiếng Việt đầy đủ hơn — ghi /etc/default/locale,
