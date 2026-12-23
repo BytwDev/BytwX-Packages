@@ -1,4 +1,10 @@
-bytwx-security (0.5+bytwx1) adrien; urgency=medium
+bytwx-security (0.6+bytwx1) bytwx; urgency=medium
+
+  * Diem an toan he thong 0-100 (UFW, DB ClamAV, Timeshift, earlyoom, ban va cho) + nut sua nhanh + lien ket BytwX Restore/Update
+
+ -- Bytw <duonghoangkkirru138dz@gmail.com>  Tue, 23 Dec 2026 19:35:00 +0700
+
+bytwx-security (0.6+bytwx1) adrien; urgency=medium
 
   * BytwX 0.2: mở rộng sysctl bảo mật — thêm hạn mức inotify cho IDE/watcher
     (fs.inotify.max_user_watches=524288, max_user_instances=1024) và BBR + fq

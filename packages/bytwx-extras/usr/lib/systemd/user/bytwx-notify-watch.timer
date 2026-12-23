@@ -1,0 +1,12 @@
+[Unit]
+Description=BytwX Notify Watch — chạy kiểm tra mỗi giờ
+
+[Timer]
+OnStartupSec=5min
+OnUnitActiveSec=1h
+RandomizedDelaySec=10min
+Persistent=true
+Unit=bytwx-notify-watch.service
+
+[Install]
+WantedBy=timers.target

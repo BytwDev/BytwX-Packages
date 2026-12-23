@@ -1,0 +1,10 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Phím tắt BytwX
+Comment=Xem nhanh mọi phím tắt của BytwX (Super + /)
+Exec=bytwx-shortcuts
+Icon=input-keyboard
+Terminal=false
+Categories=Utility;X-XFCE-SettingsDialog;
+Keywords=phím tắt;shortcut;keyboard;

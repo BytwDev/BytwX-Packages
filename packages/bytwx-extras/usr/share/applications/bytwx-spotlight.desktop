@@ -1,0 +1,10 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=BytwX Spotlight
+Comment=Tìm kiếm nhanh kiểu Spotlight (Alt + Space)
+Exec=bytwx-spotlight
+Icon=bytwx-logo
+Terminal=false
+NoDisplay=true
+Categories=Utility;

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # language: Python 3 (PyGObject GTK3) · file: BytwX-Tools/bytwx-update/bytwx-update
-# BytwX Update 1.0 — trung tâm cập nhật HỢP NHẤT của BytwX (thay cho mintupdate):
+# BytwX Update 1.1 — trung tâm cập nhật HỢP NHẤT của BytwX (thay cho mintupdate):
 #   - Gói BytwX tự build : lấy GitHub Release mới nhất của BytwDev/BytwX-Packages,
 #                          BẮT BUỘC xác minh SHA256SUMS trước khi cài, giữ apt-mark hold.
 #   - APT                : apt-get update + apt-get -y upgrade (tôn trọng gói hold).
@@ -8,11 +8,15 @@
 #   - Firmware & antivirus: fwupd (refresh/update) + freshclam (DB ClamAV).
 # Giao diện: thẻ trạng thái lớn, nút Kiểm tra / Cập nhật tất cả, 4 nhóm chọn được, thanh tiến độ %,
 # log, lịch sử /var/log/apt/history.log, tạm ẩn 7 ngày, banner khởi động lại, snapshot Timeshift tùy chọn.
+# 1.1: nhắc tự động tạo mốc BytwX Restore trước update lớn (nếu quá 7 ngày chưa có mốc),
+#      banner kernel/thư viện lõi kèm hướng dẫn khôi phục + nút BytwX Restore, nút mở Restore,
+#      empty state cài Timeshift khi chưa có.
 # Chạy nền: bytwx-update --check [--notify]  (systemd user timer bytwx-update-check.timer gọi mỗi ngày).
 # Quyền root chỉ qua pkexec; app không chạy sudo.
 import datetime
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -345,6 +349,12 @@ def launch_gui():
         # ---------- CSS ----------
         def _build_css(self):
             try:
+                theme = Gtk.Settings.get_default().get_property("gtk-theme-name") or ""
+                if "light" in theme.lower():
+                    return  # theme sáng (Fluent-Light) tự lo — không nạp CSS tối
+            except Exception:
+                pass
+            try:
                 prov = Gtk.CssProvider()
                 prov.load_from_data(APP_CSS)
                 scr = Gdk.Screen.get_default()
@@ -362,9 +372,17 @@ def launch_gui():
             self.banner = Gtk.Revealer()
             bb = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
             bb.get_style_context().add_class("card")
-            bl = Gtk.Label(xalign=0, label="⟳  Hệ thống yêu cầu KHỞI ĐỘNG LẠI để hoàn tất cập nhật (kernel/driver).")
+            bl = Gtk.Label(xalign=0, label=(
+                "⟳  Cập nhật có KERNEL/hệ thống lõi — hãy KHỞI ĐỘNG LẠI. Nếu máy không vào được "
+                "BytwX sau khi khởi động lại: khôi phục bằng BytwX Restore (Timeshift) hoặc Live USB."))
             bl.get_style_context().add_class("warn")
+            bl.set_line_wrap(True)
             bb.pack_start(bl, True, True, 0)
+            if shutil.which("bytwx-restore"):
+                self.btn_restore = Gtk.Button(label="Mở BytwX Restore")
+                self.btn_restore.set_tooltip_text("Xem mốc khôi phục — quay về mốc cũ nếu cập nhật lỗi")
+                self.btn_restore.connect("clicked", self._on_open_restore)
+                bb.pack_end(self.btn_restore, False, False, 0)
             self.btn_reboot = Gtk.Button(label="Khởi động lại…")
             self.btn_reboot.connect("clicked", self._on_reboot)
             bb.pack_end(self.btn_reboot, False, False, 0)
@@ -401,6 +419,17 @@ def launch_gui():
             self.chk_snapshot.set_active(shutil.which("timeshift") is not None)
             self.chk_snapshot.set_sensitive(shutil.which("timeshift") is not None)
             row.pack_end(self.chk_snapshot, False, False, 0)
+            if not shutil.which("timeshift"):
+                self.btn_install_ts = Gtk.Button(label="Cài Timeshift")
+                self.btn_install_ts.set_tooltip_text(
+                    "Chưa có Timeshift — nên cài để tạo mốc khôi phục trước khi cập nhật")
+                self.btn_install_ts.connect("clicked", self._on_install_timeshift)
+                row.pack_end(self.btn_install_ts, False, False, 0)
+            elif shutil.which("bytwx-restore"):
+                self.btn_restore2 = Gtk.Button(label="Mở BytwX Restore")
+                self.btn_restore2.set_tooltip_text("Xem/tạo mốc khôi phục (Timeshift)")
+                self.btn_restore2.connect("clicked", self._on_open_restore)
+                row.pack_end(self.btn_restore2, False, False, 0)
             outer.pack_start(row, False, False, 0)
 
             # 4 nhóm cập nhật
@@ -624,9 +653,22 @@ def launch_gui():
             self._lock(False)
 
         # ---------- cập nhật ----------
-        def start_update(self, only=None):
+        def start_update(self, only=None, confirmed: bool = False):
             if self.busy:
                 return
+            if not confirmed and only is None:
+                # Nhắc tạo mốc BytwX Restore trước khi cập nhật lớn (1.1):
+                big = [k for k, chk in self.groups.items()
+                       if chk.get_active() and k in ("apt", "bytwx")]
+                if big and self._snapshot_recent(7) is False:
+                    choice = self._ask_snapshot_reminder()
+                    if choice == "cancel":
+                        return
+                    if choice == "snapshot":
+                        self.lbl_status.set_text("Đang tạo mốc khôi phục trước khi cập nhật… (hỏi quyền)")
+                        threading.Thread(target=self._precreate_snapshot,
+                                         args=(only,), daemon=True).start()
+                        return
             self._lock(True)
             self.nb.set_current_page(0)
             self.tv_log.get_buffer().set_text("")
@@ -642,6 +684,88 @@ def launch_gui():
             snapshot = bool(self.chk_snapshot.get_active() and self.chk_snapshot.get_sensitive())
             self.lbl_status.set_text("Đang cập nhật — không tắt máy. Tiến độ ở thanh bên dưới.")
             threading.Thread(target=self._update_worker, args=(selected, snapshot), daemon=True).start()
+
+        # ---------- Nhắc mốc BytwX Restore (1.1) ----------
+        @staticmethod
+        def _snapshot_recent(days: int):
+            """True/False nếu đọc được mốc mới nhất (không cần root); None = không rõ (bỏ qua nhắc)."""
+            try:
+                base = "/timeshift/snapshots"
+                if not os.path.isdir(base):
+                    return None if not shutil.which("timeshift") else False
+                entries = os.listdir(base)
+                if not entries:
+                    return False
+                newest = 0.0
+                for name in entries:
+                    try:
+                        newest = max(newest, os.path.getmtime(os.path.join(base, name)))
+                    except OSError:
+                        continue
+                if newest == 0:
+                    return None  # không đọc được (quyền) — không nhắc
+                return (time.time() - newest) / 86400 <= days
+            except OSError:
+                return None
+
+        def _ask_snapshot_reminder(self) -> str:
+            dlg = Gtk.MessageDialog(transient_for=self, modal=True,
+                                    message_type=Gtk.MessageType.QUESTION, buttons=Gtk.ButtonsType.NONE)
+            dlg.set_markup(
+                "<b>Chưa có mốc khôi phục trong 7 ngày qua.</b>\n\n"
+                "Tạo snapshot trước khi cập nhật để an toàn nếu kernel/lỗi cập nhật:\n"
+                "sau này chỉ cần BytwX Restore (Timeshift) là quay về đúng mốc cũ.")
+            dlg.add_buttons("Hủy", Gtk.ResponseType.CANCEL,
+                            "Tiếp tục không tạo mốc", 101,
+                            "Tạo mốc & tiếp tục", 100)
+            dlg.set_default_response(100)
+            resp = dlg.run()
+            dlg.destroy()
+            if resp == 100:
+                return "snapshot"
+            if resp == 101:
+                return "continue"
+            return "cancel"
+
+        def _precreate_snapshot(self, only):
+            note = f"Trước cập nhật BytwX {datetime.datetime.now():%d/%m/%Y %H:%M}"
+            if shutil.which("bytwx-restore"):
+                rc, out = run_cmd(["pkexec", "bash", "-c",
+                                   f"bytwx-restore --create-note \"{note}\""], timeout=3600)
+            else:
+                rc, out = run_cmd(["pkexec", "bash", "-c",
+                                   f"timeshift --create --comments \"{note}\" --tags O"], timeout=3600)
+            self._ui(self.log, f"=== Tạo mốc khôi phục (mã {rc}) ===\n{out[-600:]}\n\n")
+            if rc == 0:
+                self._ui(self.lbl_status.set_text, "Đã tạo mốc — bắt đầu cập nhật…")
+            else:
+                self._ui(self.lbl_status.set_text, "Tạo mốc chưa xong — vẫn tiếp tục cập nhật (bạn đã chọn).")
+            GLib.idle_add(lambda: self.start_update(only, confirmed=True))
+
+        def _on_open_restore(self, _btn=None):
+            if shutil.which("bytwx-restore"):
+                subprocess.Popen(["bytwx-restore"])
+            elif shutil.which("timeshift-gtk"):
+                subprocess.Popen(["timeshift-gtk"])
+
+        def _on_install_timeshift(self, _btn):
+            self._lock(True)
+            self.nb.set_current_page(0)
+            self.set_progress(0.3, "Đang cài Timeshift…")
+            threading.Thread(target=self._install_timeshift_worker, daemon=True).start()
+
+        def _install_timeshift_worker(self):
+            rc, out = run_cmd(["pkexec", "bash", "-c",
+                               "DEBIAN_FRONTEND=noninteractive apt-get install -y timeshift"],
+                              timeout=1800)
+            self._ui(self.log, f"=== Cài Timeshift (mã {rc}) ===\n{out[-800:]}\n")
+            if rc == 0:
+                self._ui(self.lbl_status.set_text,
+                         "Đã cài Timeshift ✓ — nhấn Kiểm tra rồi Cập nhật, mốc khôi phục sẽ được tạo trước.")
+            else:
+                self._ui(self.lbl_status.set_text, "Cài Timeshift chưa thành công — xem Nhật ký.")
+            self._ui(self.set_progress, 1.0, "Xong")
+            self._ui(self._lock, False)
 
         def _update_worker(self, selected, snapshot):
             def log(line):
@@ -772,8 +896,22 @@ def launch_gui():
             self._ui(self._update_done, rc_all)
 
         def _update_done(self, rc):
+            # Phát hiện kernel/hệ thống lõi trong nhật ký APT để banner rõ hơn (1.1)
+            kernel_updated = False
+            try:
+                text = self.tv_log.get_buffer().get_text(
+                    self.tv_log.get_buffer().get_start_iter(),
+                    self.tv_log.get_buffer().get_end_iter(), False)
+                kernel_updated = bool(re.search(r"linux-(image|generic|headers|firmware)[-\w]*\s", text))
+            except Exception:
+                pass
             if rc == 0:
-                self.lbl_status.set_text("✓ Cập nhật xong. Nếu có kernel/driver mới, banner khởi động lại sẽ hiện ở trên.")
+                if kernel_updated and shutil.which("bytwx-restore"):
+                    self.lbl_status.set_text(
+                        "✓ Cập nhật xong — có KERNEL mới: khởi động lại. Nếu sau đó máy lỗi, "
+                        "mở BytwX Restore để quay về mốc cũ (hoặc Timeshift từ Live USB).")
+                else:
+                    self.lbl_status.set_text("✓ Cập nhật xong. Nếu có kernel/driver mới, banner khởi động lại sẽ hiện ở trên.")
             else:
                 self.lbl_status.set_text(f"Hoàn tất với một số lỗi (mã {rc}) — xem Nhật ký. Các nhóm khác vẫn đã chạy.")
             self.set_progress(1.0, "Hoàn tất" if rc == 0 else "Có lỗi — xem nhật ký")

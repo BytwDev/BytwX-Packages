@@ -1,0 +1,59 @@
+/* BytwX Spotlight — theme rofi tông Fluent-Dark (kính mờ nhẹ, bo góc kiểu Win 11) */
+* {
+    background-color: transparent;
+    text-color:       #e6e6e6;
+    font:             "Inter 11";
+}
+
+window {
+    location:     center;
+    width:        680px;
+    border:       1px;
+    border-color: #3a3d46;
+    border-radius: 10px;
+    background-color: rgba(23, 24, 28, 0.96);
+    padding: 12px;
+}
+
+mainbox {
+    spacing: 8px;
+    children: [ inputbar, listview ];
+}
+
+inputbar {
+    spacing: 8px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    border: 1px solid #3a3d46;
+    background-color: rgba(30, 32, 38, 0.9);
+    children: [ prompt, entry ];
+}
+
+prompt { text-color: #8ab4ff; }
+
+entry {
+    placeholder:        "Gõ phép tính, tên app, tệp, hoặc  > lệnh  …";
+    placeholder-color:  #6b6e76;
+    cursor:             text;
+}
+
+listview {
+    lines:      10;
+    fixed-height: false;
+    scrollbar:  false;
+    spacing:    2px;
+}
+
+element {
+    padding: 8px 10px;
+    border-radius: 8px;
+}
+
+element selected.normal {
+    background-color: #2f6feb;
+    text-color:       #ffffff;
+}
+
+element alternate.normal {
+    background-color: rgba(36, 38, 44, 0.6);
+}

@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# language: bash · file: BytwX-Tools/bytwx-extras/bin/bytwx-clipboard
+# BytwX Clipboard — mở lịch sử clipboard kiểu Windows 11 (gán Super+V).
+# Ưu tiên: xfce4-clipman-history (nhẹ, có sẵn cùng XFCE) → copyq → hướng dẫn cài.
+set -uo pipefail
+
+notify() {
+  if command -v notify-send >/dev/null 2>&1; then
+    notify-send -a "BytwX" -i bytwx-logo "BytwX Clipboard" "$1" 2>/dev/null
+  else
+    echo "[bytwx-clipboard] $1" >&2
+  fi
+}
+
+if command -v xfce4-clipman-history >/dev/null 2>&1; then
+  exec xfce4-clipman-history
+fi
+
+if command -v copyq >/dev/null 2>&1; then
+  pgrep -x copyq >/dev/null 2>&1 || copyq --start-server >/dev/null 2>&1 || true
+  exec copyq toggle
+fi
+
+notify "Chưa có trình quản lý clipboard — cài bằng: sudo apt install xfce4-clipman-plugin (hoặc mở BytwX Center → Cài nhanh)"
+exit 1

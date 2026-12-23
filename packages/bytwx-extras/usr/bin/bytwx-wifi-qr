@@ -1,0 +1,219 @@
+#!/usr/bin/env python3
+# language: Python 3 (PyGObject GTK3) · file: BytwX-Tools/bytwx-extras/bin/bytwx-wifi-qr
+# BytwX WiFi QR — chia sẻ Wi-Fi đang kết nối bằng mã QR (điện thoại quét là vào mạng).
+# Cần: qrencode (tạo PNG). Mật khẩu lấy từ NetworkManager (có thể hỏi quyền qua pkexec).
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+
+gi = None
+Gtk = None
+try:
+    import gi
+    gi.require_version("Gtk", "3.0")
+    from gi.repository import Gdk, GLib, Gtk
+except Exception as exc:  # noqa: BLE001
+    Gtk = None
+    _gtk_err = exc
+
+
+def esc_wifi(value: str) -> str:
+    """Escape ký tự đặc biệt trong chuỗi WIFI: theo chuẩn QR Wi-Fi."""
+    return re.sub(r"([\\;,:\"'])", r"\\\1", value)
+
+
+def nmcli(args: list[str], timeout=10):
+    return subprocess.run(["nmcli"] + args, capture_output=True, text=True, timeout=timeout)
+
+
+def active_wifi() -> tuple[str, str] | None:
+    """Trả về (tên kết nối, SSID) của Wi-Fi đang hoạt động, hoặc None."""
+    try:
+        out = nmcli(["-t", "-f", "NAME,TYPE,DEVICE", "connection", "show", "--active"]).stdout
+        for line in out.splitlines():
+            parts = line.split(":")
+            if len(parts) >= 3 and parts[1] == "802-11-wireless":
+                return parts[0], parts[2]
+    except Exception:
+        pass
+    return None
+
+
+def wifi_password(conn: str) -> str:
+    # Thử người dùng trước (NetworkManager thường cho chủ kết nối đọc), rồi pkexec
+    for prefix in ([], ["pkexec"]):
+        try:
+            out = subprocess.run(prefix + ["nmcli", "-s", "-g",
+                                           "802-11-wireless-security.psk",
+                                           "connection", "show", conn],
+                                 capture_output=True, text=True, timeout=10)
+            if out.returncode == 0 and out.stdout.strip():
+                return out.stdout.strip()
+        except Exception:
+            continue
+    return ""
+
+
+def wifi_security(conn: str) -> str:
+    try:
+        out = nmcli(["-g", "802-11-wireless-security.key-mgmt", "connection", "show", conn])
+        return (out.stdout or "").strip()
+    except Exception:
+        return ""
+
+
+def make_qr_png(payload: str, out_path: str) -> bool:
+    if not shutil.which("qrencode"):
+        return False
+    p = subprocess.run(["qrencode", "-o", out_path, "-s", "8", "-m", "2", payload],
+                       capture_output=True)
+    return p.returncode == 0
+
+
+def main() -> int:
+    args = sys.argv[1:]
+    if "--help" in args or "-h" in args:
+        print("BytwX WiFi QR — chia sẻ Wi-Fi đang kết nối bằng mã QR\n"
+              "  bytwx-wifi-qr                 dùng Wi-Fi đang hoạt động\n"
+              "  bytwx-wifi-qr --ssid X --pass Y [--security WPA]")
+        return 0
+
+    ssid = security = ""
+    password = None
+    if "--ssid" in args:
+        i = args.index("--ssid")
+        ssid = args[i + 1] if i + 1 < len(args) else ""
+    if "--pass" in args:
+        i = args.index("--pass")
+        password = args[i + 1] if i + 1 < len(args) else ""
+    if "--security" in args:
+        i = args.index("--security")
+        security = args[i + 1] if i + 1 < len(args) else "WPA"
+    conn = ""
+    if ssid and password is not None:
+        security = security or "WPA"
+    else:
+        active = active_wifi()
+        if not active:
+            _error("Không tìm thấy Wi-Fi đang kết nối. Kết nối Wi-Fi rồi thử lại.")
+            return 1
+        conn, ssid = active
+        password = wifi_password(conn)
+        security = wifi_security(conn) or "WPA"
+
+    if password is None or password == "":
+        _error("Không đọc được mật khẩu Wi-Fi (cần quyền quản trị). Bạn có thể hủy hộp thoại pkexec.")
+        return 1
+    if not shutil.which("qrencode"):
+        _error("Chưa có qrencode — cài bằng: sudo apt install qrencode")
+        return 1
+
+    sec = "nopass" if security in ("", "none", "open") else "WPA"
+    payload = f"WIFI:T:{sec};S:{esc_wifi(ssid)};P:{esc_wifi(password)};;"
+
+    tmpdir = tempfile.mkdtemp(prefix="bytwx-wifi-qr-")
+    png = os.path.join(tmpdir, "wifi-qr.png")
+    if not make_qr_png(payload, png):
+        _error("Không tạo được mã QR (kiểm tra qrencode).")
+        return 1
+
+    if Gtk is None:
+        print(f"Mã QR đã tạo: {png}\nSSID: {ssid}")
+        return 0
+    return _show_gui(ssid, security, png, tmpdir)
+
+
+def _error(msg: str) -> None:
+    print(f"[bytwx-wifi-qr] {msg}", file=sys.stderr)
+    try:
+        subprocess.Popen(["notify-send", "-a", "BytwX", "-i", "bytwx-logo",
+                          "BytwX WiFi QR", msg], stdout=subprocess.DEVNULL)
+    except Exception:
+        pass
+
+
+def _show_gui(ssid: str, security: str, png: str, tmpdir: str) -> int:
+    win = Gtk.Window(title="BytwX — Chia sẻ Wi-Fi bằng mã QR")
+    win.set_default_size(420, 520)
+    win.set_resizable(False)
+    win.set_border_width(14)
+
+    css = Gtk.CssProvider()
+    light = False
+    try:
+        theme = Gtk.Settings.get_default().get_property("gtk-theme-name") or ""
+        light = "light" in theme.lower()
+    except Exception:
+        pass
+    if not light:
+        css.load_from_data(b"""
+        window { background-color: #17181c; color: #e6e6e6; }
+        label { color: #e6e6e6; }
+        button { background-image: none; background-color: #24262c; color: #e6e6e6;
+                 border: 1px solid #3a3d46; border-radius: 6px; padding: 6px 14px; }
+        button:hover { background-color: #2f323a; }
+        button.primary { background-color: #2f6feb; color: #ffffff; }
+        """)
+        ctx = win.get_style_context()
+        Gtk.StyleContext.add_provider_for_screen(
+            Gdk.Screen.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_USER)
+
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+    win.add(box)
+
+    title = Gtk.Label(xalign=0.5)
+    title.set_markup(f"<b>Wi-Fi: {GLib.markup_escape_text(ssid)}</b>"
+                     f"\n<small>{GLib.markup_escape_text(security or 'WPA')} — đưa điện thoại quét mã để vào mạng</small>")
+    box.pack_start(title, False, False, 0)
+
+    frame = Gtk.Frame()
+    img = Gtk.Image()
+    img.set_from_file(png)
+    frame.add(img)
+    box.pack_start(frame, True, True, 0)
+
+    row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+    btn_save = Gtk.Button(label="Lưu ảnh…")
+    btn_close = Gtk.Button(label="Đóng")
+    btn_close.get_style_context().add_class("primary")
+    row.pack_start(btn_save, True, True, 0)
+    row.pack_start(btn_close, True, True, 0)
+    box.pack_start(row, False, False, 0)
+
+    def on_close(_b):
+        win.destroy()
+
+    def on_save(_b):
+        dlg = Gtk.FileChooserDialog(title="Lưu mã QR Wi-Fi", parent=win,
+                                    action=Gtk.FileChooserAction.SAVE)
+        dlg.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL,
+                        Gtk.STOCK_SAVE, Gtk.ResponseType.OK)
+        dlg.set_current_name("wifi-qr.png")
+        if dlg.run() == Gtk.ResponseType.OK:
+            dest = dlg.get_filename()
+            try:
+                with open(png, "rb") as src, open(dest, "wb") as dst:
+                    dst.write(src.read())
+            except OSError as exc:
+                _error(f"Không lưu được ảnh: {exc}")
+        dlg.destroy()
+
+    btn_close.connect("clicked", on_close)
+    btn_save.connect("clicked", on_save)
+    win.connect("destroy", Gtk.main_quit)
+
+    def cleanup():
+        shutil.rmtree(tmpdir, ignore_errors=True)
+
+    win.connect("destroy", lambda _w: cleanup())
+    win.show_all()
+    Gtk.main()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 # language: Python 3 (PyGObject GTK3) · file: BytwX-Tools/bytwx-firstboot/bytwx-firstboot
-# BytwX First Boot 0.3 — trợ lý thiết lập 4 bước, hiện MỘT LẦN sau khi cài BytwX lên máy thật
+# BytwX First Boot 0.4 — trợ lý thiết lập 4 bước, hiện MỘT LẦN sau khi cài BytwX lên máy thật
 # (không hiện ở live USB; bỏ qua bằng --force để chạy tay):
 #   Bước 1  Ngôn ngữ & bàn phím : tiếng Việt đầy đủ + fcitx5-unikey + giờ Hà Nội, Firefox, codec media
 #   Bước 2  Phần cứng & nguồn   : power-profiles-daemon (pin/nhiệt), tắt Bluetooth, mở Driver Manager
-#   Bước 3  Giao diện & tiện ích: bố cục Win11 / Docklike / Truyền thống, hiệu ứng picom, gói việc làm
+#   Bước 3  Giao diện & tiện ích: bố cục Win11 / Docklike / Truyền thống, preset hiệu ứng
+#                                  (Nhẹ/Mượt/Kính mờ/Tự động — auto phát hiện máy ảo), gói việc làm
 #   Bước 4  An toàn & phục hồi : bật UFW, tải DB ClamAV lần đầu, snapshot Timeshift đầu tiên
 # Mọi bước đều CÓ THỂ BỎ QUA; mục nào đã có sẵn (đã cài/đã bật) thì tự động bỏ qua, không cài lại.
 # ISO vẫn gọn — mục nặng (gói việc làm, ClamAV DB) chỉ tải khi người dùng tích chọn.
@@ -297,11 +298,16 @@ def main() -> int:
             self.set_border_width(16)
             self.step = 0
             self.running = False
-            prov = Gtk.CssProvider()
-            prov.load_from_data(CSS)
-            scr = Gdk.Screen.get_default()
-            if scr is not None:
-                Gtk.StyleContext.add_provider_for_screen(scr, prov, Gtk.STYLE_PROVIDER_PRIORITY_USER)
+            try:
+                theme = Gtk.Settings.get_default().get_property("gtk-theme-name") or ""
+                if "light" not in theme.lower():  # theme tối: nạp CSS tối; Fluent-Light tự lo
+                    prov = Gtk.CssProvider()
+                    prov.load_from_data(CSS)
+                    scr = Gdk.Screen.get_default()
+                    if scr is not None:
+                        Gtk.StyleContext.add_provider_for_screen(scr, prov, Gtk.STYLE_PROVIDER_PRIORITY_USER)
+            except Exception:  # noqa: BLE001
+                pass
 
             outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
             self.add(outer)
@@ -469,10 +475,20 @@ def main() -> int:
             box.pack_start(row, False, False, 0)
 
             picom_ok = has_cmd("picom")
+            row_fx = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+            row_fx.pack_start(Gtk.Label(label="Hiệu ứng (kiểu Win 11):"), False, False, 0)
+            self.cb_effects = Gtk.ComboBoxText()
+            self.cb_effects.append("auto", "Tự động — máy thật: Mượt (picom), VirtualBox/máy yếu: Nhẹ (khuyên dùng)")
+            self.cb_effects.append("smooth", "Mượt — picom: bo góc 10 + bóng mềm + fade + animations (mặc định máy thật)")
+            self.cb_effects.append("blur", "Kính mờ — thêm blur dual_kawase cho terminal/menu/thông báo/taskbar")
+            self.cb_effects.append("light", "Nhẹ — compositor xfwm4 (0 lag, tối ưu FPS, hợp VirtualBox/game/pin yếu)")
+            self.cb_effects.set_active_id("auto")
+            row_fx.pack_start(self.cb_effects, True, True, 0)
+            box.pack_start(row_fx, False, False, 0)
             self.chk_picom = self._check(
-                "Bật hiệu ứng bóng đổ + blur nhẹ (picom)" + ("" if picom_ok else " — sẽ cài thêm picom (~vài MB)") +
-                ". Máy yếu / VirtualBox: nên để trống, compositor xfwm4 đã đủ mượt.",
-                active=False, sensitive=True)
+                "Cài picom nếu chưa có (cần cho hiệu ứng Mượt / Kính mờ)" +
+                ("" if picom_ok else " — sẽ cài thêm picom (~vài MB)") + ".",
+                active=not picom_ok, sensitive=True)
             box.pack_start(self.chk_picom, False, False, 0)
 
             row2 = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
@@ -575,6 +591,7 @@ def main() -> int:
                 sel["power"] = self.chk_power.get_active()
                 sel["nobt"] = self.chk_nobt.get_active() and self.chk_nobt.get_sensitive()
                 sel["picom"] = self.chk_picom.get_active()
+                sel["effects"] = self.cb_effects.get_active_id() or "auto"
                 sel["layout"] = self.cb_layout.get_active_id() or "win11"
                 sel["bundle"] = self.cb_bundle.get_active_id() or "none"
                 sel["ufw"] = self.chk_ufw.get_active()
@@ -586,8 +603,8 @@ def main() -> int:
             root_needed = any(sel.get(k) for k in ("vi", "browser", "codecs", "power", "nobt",
                                                    "picom", "ufw", "clamdb", "snapshot")) \
                 or (sel.get("bundle") or "none") in ("dev", "graphics", "creator")
-            user_needed = True  # luôn áp bố cục đã chọn (mặc định win11 idempotent) + picom nếu chọn
-            if not root_needed and sel.get("layout") == "win11" and not sel.get("picom"):
+            user_needed = True  # luôn áp bố cục đã chọn (mặc định win11 idempotent) + preset hiệu ứng
+            if not root_needed and sel.get("layout") == "win11":
                 mark_done()
                 Gtk.main_quit()
                 return
@@ -602,20 +619,36 @@ def main() -> int:
                 def ui(fn, *a):
                     GLib.idle_add(fn, *a)
 
-                ui(self.append, "=== BytwX First Boot 0.3 ===\n")
+                ui(self.append, "=== BytwX First Boot 0.4 ===\n")
                 if root_needed:
                     rc = run_root(script, lambda line: ui(self.append, line))
                     ui(self.append, f"\n[mã thoát phần root: {rc}]\n")
-                # Bước 3 (quyền người dùng): bố cục taskbar + hiệu ứng picom
+                # Bước 3 (quyền người dùng): bố cục taskbar + preset hiệu ứng
                 ui(self.append, "\n== [3] Áp bố cục taskbar...\n")
                 rc_l = run_user(["bytwx-layout", sel.get("layout") or "win11"], lambda t: ui(self.append, t))
                 ui(self.append, f"[mã thoát bytwx-layout: {rc_l}]\n")
-                if sel.get("picom"):
-                    ui(self.append, "\n== [3] Bật hiệu ứng picom...\n")
-                    rc_e = run_user(["bytwx-effects", "on"], lambda t: ui(self.append, t))
-                    ui(self.append, f"[mã thoát bytwx-effects: {rc_e}]\n")
-                    if rc_e != 0:
-                        ui(self.append, "  (picom không chạy được — giữ compositor xfwm4, máy vẫn dùng bình thường.)\n")
+                # Chọn preset hiệu ứng: auto = máy ảo -> light, máy thật -> smooth
+                fx = sel.get("effects") or "auto"
+                if fx == "auto":
+                    try:
+                        with open("/proc/cpuinfo", encoding="utf-8", errors="replace") as fh:
+                            cpu = fh.read()
+                        virt = subprocess.run(["systemd-detect-virt"], capture_output=True,
+                                              text=True, timeout=6).stdout.strip()
+                        if virt and virt not in ("none",):
+                            fx = "light"
+                            ui(self.append, f"  Phát hiện máy ảo ({virt}) → dùng preset NHẸ.\n")
+                        elif any(v in cpu for v in ("Celeron", "Pentium", "Atom", "Sempron")):
+                            fx = "smooth"  # CPU yếu vẫn chạy được picom (G7400 mượt)
+                        else:
+                            fx = "smooth"
+                    except Exception:
+                        fx = "smooth"
+                ui(self.append, f"\n== [3] Áp hiệu ứng '{fx}'...\n")
+                rc_e = run_user(["bytwx-effects", fx], lambda t: ui(self.append, t))
+                ui(self.append, f"[mã thoát bytwx-effects: {rc_e}]\n")
+                if rc_e != 0:
+                    ui(self.append, "  (bytwx-effects báo lỗi — giữ compositor xfwm4, máy vẫn dùng bình thường.)\n")
                 try:
                     mark_done()
                 except Exception:  # noqa: BLE001

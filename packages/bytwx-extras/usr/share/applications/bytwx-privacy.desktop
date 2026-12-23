@@ -1,0 +1,10 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Quyền riêng tư BytwX
+Comment=Công tắc nhanh Micro / Camera / Bluetooth
+Exec=bytwx-privacy
+Icon=preferences-system-privacy
+Terminal=false
+Categories=Settings;Utility;
+Keywords=quyền riêng tư;micro;camera;bluetooth;

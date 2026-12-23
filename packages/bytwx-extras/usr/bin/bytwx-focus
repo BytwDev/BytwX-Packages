@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# language: bash · file: BytwX-Tools/bytwx-extras/bin/bytwx-focus
+# BytwX Focus — chế độ Tập trung / Không làm phiền + hẹn giờ (25 / 50 phút):
+#   on [phút]  (mặc định 25) : tắt thông báo + tự bật lại sau N phút
+#   off                      : tắt ngay, bật lại thông báo
+#   status / toggle [phút]
+# State: ~/.config/bytwx/focus.state (active, end, dnd).
+set -uo pipefail
+
+STATE_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/bytwx"
+STATE="$STATE_DIR/focus.state"
+UNIT="bytwx-focus-timer.service"
+
+notify() {
+  if command -v notify-send >/dev/null 2>&1; then
+    notify-send -a "BytwX" -i bytwx-logo "BytwX Focus" "$1" 2>/dev/null
+  else
+    echo "[bytwx-focus] $1" >&2
+  fi
+}
+
+get_state() { grep -E "^$1=" "$STATE" 2>/dev/null | tail -n1 | cut -d= -f2- ; }
+set_state() { mkdir -p "$STATE_DIR"; touch "$STATE"; sed -i "/^$1=/d" "$STATE"; printf '%s=%s\n' "$1" "$2" >> "$STATE"; }
+clear_state() { rm -f "$STATE"; }
+
+dnd() {
+  # $1 = true|false
+  command -v xfconf-query >/dev/null 2>&1 || return 0
+  if xfconf-query -c xfce4-notifyd -p /do-not-disturb >/dev/null 2>&1; then
+    xfconf-query -c xfce4-notifyd -p /do-not-disturb -s "$1" >/dev/null 2>&1 || true
+  else
+    xfconf-query -c xfce4-notifyd -p /do-not-disturb -n -t bool -s "$1" >/dev/null 2>&1 || true
+  fi
+}
+
+stop_timer() {
+  if command -v systemctl >/dev/null 2>&1; then
+    systemctl --user stop "$UNIT" >/dev/null 2>&1 || true
+    systemctl --user reset-failed "$UNIT" >/dev/null 2>&1 || true
+  fi
+  pkill -f "bytwx-focus off-auto" >/dev/null 2>&1 || true
+}
+
+case "${1:-toggle}" in
+  on)
+    mins="${2:-25}"
+    [[ "$mins" =~ ^[0-9]+$ ]] || mins=25
+    [ "$mins" -lt 1 ] && mins=1
+    [ "$mins" -gt 600 ] && mins=600
+    if [ "$(get_state active)" != "1" ]; then
+      old="$(xfconf-query -c xfce4-notifyd -p /do-not-disturb 2>/dev/null || echo false)"
+      set_state dnd "$old"
+    fi
+    set_state active 1
+    set_state minutes "$mins"
+    set_state end "$(( $(date +%s) + mins * 60 ))"
+    dnd true
+    stop_timer
+    if command -v systemd-run >/dev/null 2>&1 && [ -n "${XDG_RUNTIME_DIR:-}" ]; then
+      systemd-run --user --unit="$UNIT" --on-active="${mins}min" \
+        /usr/bin/bytwx-focus off-auto >/dev/null 2>&1 || \
+        ( nohup bash -c "sleep $((mins*60)); /usr/bin/bytwx-focus off-auto" >/dev/null 2>&1 & disown ) || true
+    else
+      ( nohup bash -c "sleep $((mins*60)); /usr/bin/bytwx-focus off-auto" >/dev/null 2>&1 & disown ) || true
+    fi
+    notify "🔕 Tập trung trong $mins phút — thông báo đã tắt. Tắt sớm: bytwx-focus off"
+    ;;
+  off-auto)
+    # Hết giờ: chỉ bật lại nếu phiên còn sống
+    if [ "$(get_state active)" = "1" ]; then
+      dnd "$(get_state dnd || echo false)"
+      clear_state
+      notify "✅ Hết giờ tập trung — thông báo đã bật lại."
+    fi
+    ;;
+  off)
+    dnd "$(get_state dnd || echo false)"
+    stop_timer
+    clear_state
+    notify "Đã tắt chế độ Tập trung — thông báo đã bật lại."
+    ;;
+  toggle)
+    if [ "$(get_state active)" = "1" ]; then exec "$0" off; else exec "$0" on "${2:-25}"; fi
+    ;;
+  status)
+    if [ "$(get_state active)" = "1" ]; then
+      end="$(get_state end)"; now="$(date +%s)"
+      left=$(( (end - now + 59) / 60 ))
+      [ "$left" -lt 0 ] && left=0
+      echo "ĐANG BẬT — còn $left phút (hẹn giờ $(get_state minutes) phút)"
+    else
+      echo "TẮT"
+    fi
+    ;;
+  -h|--help|help|*)
+    sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'
+    ;;
+esac

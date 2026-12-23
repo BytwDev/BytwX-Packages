@@ -1,0 +1,4 @@
+usr/bin/* usr/bin
+usr/share/applications/* usr/share/applications
+usr/lib/systemd/user/* usr/lib/systemd/user
+usr/share/bytwx/rofi/* usr/share/bytwx/rofi

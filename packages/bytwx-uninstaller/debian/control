@@ -1,0 +1,13 @@
+Source: bytwx-uninstaller
+Section: admin
+Priority: optional
+Maintainer: Bytw <duonghoangkkirru138dz@gmail.com>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.6.2
+
+Package: bytwx-uninstaller
+Architecture: all
+Depends: python3, python3-gi, gir1.2-gtk-3.0, pkexec | policykit-1, apt, dpkg
+Recommends: flatpak
+Description: BytwX Uninstaller — gỡ app sạch rác
+ Gỡ ứng dụng kèm dọn cấu hình/cache còn sót (chỉ đường dẫn tường minh trong map), sắp xếp theo dung lượng để giải phóng ổ 240 GB; gói hệ thống thiết yếu bị khóa; purge APT qua pkexec + autoremove tùy chọn + flatpak uninstall --delete-data. CLI: bytwx-uninstaller --list.

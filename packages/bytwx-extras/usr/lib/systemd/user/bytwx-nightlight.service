@@ -1,0 +1,9 @@
+[Unit]
+Description=BytwX Night Light — áp/tắt ánh sáng đêm theo giờ
+Documentation=https://github.com/BytwDev/BytwX-OS
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/bytwx-nightlight --auto
+Nice=10
+SuccessExitStatus=0 1

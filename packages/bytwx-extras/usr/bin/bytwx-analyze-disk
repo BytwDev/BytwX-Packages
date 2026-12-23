@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# language: bash · file: BytwX-Tools/bytwx-extras/bin/bytwx-analyze-disk
+# BytwX — phân tích dung lượng ổ đĩa để biết thư mục nào ăn hết ổ 240 GB.
+# Cách dùng: bytwx-analyze-disk [thư-mục]   (mặc định / — baobab quét; ncdu quét trong terminal)
+set -uo pipefail
+
+DIR="${1:-/}"
+[ -d "$DIR" ] || DIR="/"
+
+notify() {
+  if command -v notify-send >/dev/null 2>&1; then
+    notify-send -a "BytwX" -i bytwx-logo "BytwX Phân tích dung lượng" "$1" 2>/dev/null
+  else
+    echo "[bytwx-analyze-disk] $1" >&2
+  fi
+}
+
+if [ -n "${DISPLAY:-}" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; then
+  if command -v baobab >/dev/null 2>&1; then
+    exec baobab "$DIR"
+  fi
+  if command -v filelight >/dev/null 2>&1; then
+    exec filelight "$DIR"
+  fi
+  if command -v ncdu >/dev/null 2>&1 && command -v xfce4-terminal >/dev/null 2>&1; then
+    exec xfce4-terminal --title="BytwX — Phân tích dung lượng (ncdu)" -e "ncdu '$DIR'"
+  fi
+  if command -v qdirstat >/dev/null 2>&1; then
+    exec qdirstat "$DIR"
+  fi
+  notify "Chưa có công cụ phân tích dung lượng — cài bằng: sudo apt install baobab (hoặc ncdu)"
+  exit 1
+fi
+
+# Không có giao diện đồ họa: in top 20 thư mục nặng nhất
+du -h --max-depth=1 "$DIR" 2>/dev/null | sort -h | tail -n 20

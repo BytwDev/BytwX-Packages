@@ -1,0 +1,13 @@
+Source: bytwx-restore
+Section: utils
+Priority: optional
+Maintainer: Bytw <duonghoangkkirru138dz@gmail.com>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.6.2
+
+Package: bytwx-restore
+Architecture: all
+Depends: python3, python3-gi, gir1.2-gtk-3.0, pkexec | policykit-1
+Recommends: timeshift, libnotify-bin, bytwx-update, bytwx-center
+Description: BytwX Restore — quản lý snapshot kiểu Time Machine
+ Bọc Timeshift thành giao diện cực gọn: một nút Lưu mốc hiện tại (kèm ghi chú), một nút Quay về mốc cũ (xác nhận + cảnh báo), thẻ trạng thái mốc gần nhất, empty state cài Timeshift. CLI --check-recent/--create-note để bytwx-update nhắc tự động tạo mốc trước mỗi lần cập nhật lớn.

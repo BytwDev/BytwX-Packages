@@ -1,0 +1,534 @@
+#!/usr/bin/env python3
+# language: Python 3 (PyGObject GTK3) · file: BytwX-Tools/bytwx-uninstaller/bytwx-uninstaller
+# BytwX Uninstaller 1.0 — Gỡ app sạch rác: gỡ gói + dọn cấu hình/cache còn sót,
+# sắp xếp theo dung lượng để giải phóng ổ 240 GB. Gói hệ thống thiết yếu bị khóa.
+import os
+import re
+import shutil
+import subprocess
+import sys
+import threading
+from datetime import datetime
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gdk, GLib, Gtk
+
+VERSION = "1.0"
+
+# Gói KHÔNG cho gỡ (hệ thống/DE/BytwX)
+PROTECTED = re.compile(
+    r"^(linux-|systemd|xfce4|xfwm4|xfdesktop4|xfconf|libgtk|libc6|apt$|apt-|dpkg|bash$|coreutils|"
+    r"network-manager|lightdm|grub|bytwx-|mintwelcome|polkit|udisks|upower|pipewire|wireplumber|"
+    r"pulseaudio|libpulse|xorg|mesa|fonts-|language-pack|ubuntu-|linuxmint|mint|xapps|"
+    r"gir1\.2-|python3$|python3-gi|cairo|glib|gdk|dbus|util-linux|passwd|login)$"
+)
+# map exe -> thư mục dữ liệu người dùng có thể còn sót (chỉ xóa đường dẫn trong bảng này)
+DATA_DIRS = {
+    "firefox": ["~/.mozilla", "~/.cache/mozilla"],
+    "google-chrome": ["~/.config/google-chrome", "~/.cache/google-chrome"],
+    "chromium": ["~/.config/chromium", "~/.cache/chromium"],
+    "brave-browser": ["~/.config/BraveSoftware", "~/.cache/BraveSoftware"],
+    "code": ["~/.config/Code", "~/.config/Code - OSS", "~/.vscode", "~/.cache/Code"],
+    "spotify": ["~/.config/spotify", "~/.cache/spotify"],
+    "steam": ["~/.steam", "~/.local/share/Steam"],
+    "telegram": ["~/.local/share/TelegramDesktop"],
+    "discord": ["~/.config/discord", "~/.cache/discord"],
+    "thunderbird": ["~/.thunderbird", "~/.cache/thunderbird"],
+    "virtualbox": ["~/.config/VirtualBox", "~/.VirtualBox"],
+    "vlc": ["~/.config/vlc", "~/.cache/vlc"],
+    "gimp": ["~/.config/GIMP", "~/.cache/GIMP"],
+    "libreoffice": ["~/.config/libreoffice", "~/.cache/libreoffice"],
+    "blender": ["~/.config/blender", "~/.cache/blender"],
+    "inkscape": ["~/.config/inkscape", "~/.cache/inkscape"],
+    "obs": ["~/.config/obs-studio", "~/.cache/obs-studio"],
+    "zoom": ["~/.config/zoom", "~/.zoom"],
+    "teams": ["~/.config/teams", "~/.config/Microsoft"],
+    "anydesk": ["~/.anydesk", "~/.config/anydesk"],
+    "signal": ["~/.config/Signal"],
+    "postman": ["~/.config/Postman"],
+    "dropbox": ["~/.dropbox", "~/.config/dropbox"],
+}
+
+
+def sh(args, timeout=25):
+    try:
+        p = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
+        return p.returncode, (p.stdout or "")
+    except Exception as exc:
+        return 1, str(exc)
+
+
+def human_size(kb: float) -> str:
+    if kb >= 1024 * 1024:
+        return f"{kb / 1024 / 1024:.1f} GB"
+    if kb >= 1024:
+        return f"{kb / 1024:.0f} MB"
+    return f"{kb:.0f} KB"
+
+
+def parse_desktop(path: str) -> dict | None:
+    try:
+        name = icon = exe = ""
+        nodisplay = False
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            in_main = True
+            for line in fh:
+                line = line.strip()
+                if line.startswith("["):
+                    in_main = line == "[Desktop Entry]"
+                    continue
+                if not in_main:
+                    continue
+                if line.startswith("Name=") and not name:
+                    name = line[5:]
+                elif line.startswith("Icon=") and not icon:
+                    icon = line[5:]
+                elif line.startswith("Exec=") and not exe:
+                    exe = line[5:]
+                elif line == "NoDisplay=true":
+                    nodisplay = True
+                elif line.startswith("Type=Link"):
+                    return None
+    except OSError:
+        return None
+    if nodisplay or not name or not exe:
+        return None
+    binary = exe.split()[0].strip()
+    return {"name": name, "icon": icon, "exe": binary, "desktop": path}
+
+
+def app_entries() -> list[dict]:
+    """Ứng dụng trong menu, map sang gói APT."""
+    apps: dict[str, dict] = {}
+    for base in ("/usr/share/applications", os.path.expanduser("~/.local/share/applications")):
+        if not os.path.isdir(base):
+            continue
+        for fn in os.listdir(base):
+            if not fn.endswith(".desktop"):
+                continue
+            meta = parse_desktop(os.path.join(base, fn))
+            if not meta:
+                continue
+            key = meta["name"].lower()
+            if key not in apps:
+                apps[key] = meta
+    result = []
+    for meta in apps.values():
+        binary = meta["exe"]
+        pkg = ""
+        rc, out = sh(["dpkg", "-S", binary], timeout=8)
+        if rc == 0:
+            pkg = out.split(":")[0].strip().split(",")[0]
+        meta["pkg"] = pkg
+        meta["source"] = "APT" if pkg else "Không rõ gói"
+        result.append(meta)
+    return result
+
+
+def installed_packages() -> list[dict]:
+    rc, out = sh(["dpkg-query", "-W", "-f=${Installed-Size}\t${Package}\t${Version}\t${binary:Summary}\n"],
+                 timeout=30)
+    pkgs = {}
+    for line in out.splitlines():
+        parts = line.split("\t")
+        if len(parts) < 4:
+            continue
+        try:
+            kb = int(parts[0] or 0)
+        except ValueError:
+            kb = 0
+        pkgs[parts[1]] = {"pkg": parts[1], "version": parts[2], "summary": parts[3], "kb": kb}
+    return pkgs
+
+
+def user_data_kb(exe_or_id: str) -> int:
+    total = 0
+    dirs = DATA_DIRS.get(exe_or_id, [])
+    if exe_or_id.startswith(("com.", "org.", "net.", "io.", "app.")):
+        dirs = dirs + [os.path.expanduser(f"~/.var/app/{exe_or_id}")]
+    for d in dirs:
+        d = os.path.expanduser(d)
+        if os.path.isdir(d) and not os.path.islink(d):
+            rc, out = sh(["du", "-sk", d], timeout=30)
+            if rc == 0 and out:
+                try:
+                    total += int(out.split()[0])
+                except ValueError:
+                    pass
+    return total
+
+
+def collect_apps() -> list[dict]:
+    pkgs = installed_packages()
+    manual = set()
+    rc, out = sh(["apt-mark", "showmanual"], timeout=15)
+    if rc == 0:
+        manual = set(out.split())
+    apps = []
+    seen_pkgs = set()
+    # 1) app GUI trong menu
+    for meta in app_entries():
+        pkg = meta["pkg"]
+        protected = bool(pkg and PROTECTED.match(pkg))
+        item = {
+            "label": meta["name"], "pkg": pkg, "icon": meta["icon"],
+            "desc": meta["summary"] if pkg else meta["desktop"].replace(os.path.expanduser("~"), "~"),
+            "source": "Flatpak" if meta["exe"].startswith("flatpak") else ("APT" if pkg else "Không rõ gói"),
+            "kb": pkgs.get(pkg, {}).get("kb", 0) if pkg else 0,
+            "protected": protected,
+        }
+        item["kb_data"] = user_data_kb(meta["exe"])
+        apps.append(item)
+        if pkg:
+            seen_pkgs.add(pkg)
+    # 2) gói APT cài tay chưa có app GUI
+    for pkg in sorted(manual - seen_pkgs):
+        info = pkgs.get(pkg)
+        if not info:
+            continue
+        protected = bool(PROTECTED.match(pkg))
+        item = {
+            "label": pkg, "pkg": pkg, "icon": "package-x-generic",
+            "desc": info["summary"], "source": "APT",
+            "kb": info["kb"], "protected": protected,
+        }
+        exe = pkg
+        item["kb_data"] = user_data_kb(exe)
+        apps.append(item)
+    # 3) Flatpak
+    rc, out = sh(["flatpak", "list", "--app", "--columns=application,name,size"], timeout=20)
+    if rc == 0:
+        for line in out.splitlines():
+            parts = [p.strip() for p in line.split("\t")]
+            if not parts or not parts[0]:
+                continue
+            fid = parts[0]
+            name = parts[1] if len(parts) > 1 and parts[1] else fid
+            size_kb = 0
+            if len(parts) > 2 and parts[2]:
+                m = re.match(r"([\d.]+)\s*(kB|MB|GB)", parts[2])
+                if m:
+                    v = float(m.group(1))
+                    size_kb = v * (1024 if m.group(2) == "MB" else 1024 * 1024) if m.group(2) != "kB" else v
+            item = {
+                "label": name, "pkg": fid, "icon": fid, "desc": fid,
+                "source": "Flatpak", "kb": int(size_kb),
+                "kb_data": user_data_kb(fid), "protected": False,
+            }
+            apps.append(item)
+    # loại app Flatpak không thật (trùng exe APT đã map) & sắp mặc định lớn trước
+    uniq = {}
+    for a in apps:
+        key = (a["pkg"] or a["label"]).lower()
+        if key in uniq:
+            old = uniq[key]
+            if a["kb"] > old["kb"]:
+                uniq[key] = a
+        else:
+            uniq[key] = a
+    return list(uniq.values())
+
+
+class UninstallApp(Gtk.Window):
+    def __init__(self):
+        super().__init__(title=f"BytwX Uninstaller {VERSION} — Gỡ app sạch rác")
+        self.set_default_size(920, 640)
+        self.set_border_width(12)
+        apply_css(self)
+        self.apps: list[dict] = []
+        self.busy = False
+        self.rows: list[tuple[Gtk.CheckButton, dict]] = []
+
+        vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.add(vbox)
+
+        top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.entry_filter = Gtk.SearchEntry()
+        self.entry_filter.set_placeholder_text("Tìm app theo tên…")
+        self.entry_filter.connect("search-changed", lambda _e: self.populate())
+        top.pack_start(self.entry_filter, True, True, 0)
+        self.combo = Gtk.ComboBoxText()
+        for t in ("Dung lượng (lớn → nhỏ)", "Tên A → Z", "Nguồn (APT / Flatpak)"):
+            self.combo.append_text(t)
+        self.combo.set_active(0)
+        self.combo.connect("changed", lambda _c: self.populate())
+        top.pack_start(self.combo, False, False, 0)
+        self.btn_refresh = Gtk.Button(label="Quét lại")
+        self.btn_refresh.connect("clicked", lambda _b: self.load())
+        top.pack_start(self.btn_refresh, False, False, 0)
+        vbox.pack_start(top, False, False, 0)
+
+        scroll = Gtk.ScrolledWindow()
+        scroll.set_vexpand(True)
+        self.list_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        scroll.add(self.list_box)
+        vbox.pack_start(scroll, True, True, 0)
+
+        bottom = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.lbl_total = Gtk.Label(xalign=0, label="Đã chọn: 0 app · ~0 B sẽ giải phóng")
+        bottom.pack_start(self.lbl_total, True, True, 0)
+        self.spinner = Gtk.Spinner()
+        bottom.pack_start(self.spinner, False, False, 0)
+        self.btn_uninstall = Gtk.Button(label="🗑 Gỡ đã chọn")
+        self.btn_uninstall.get_style_context().add_class("primary")
+        self.btn_uninstall.set_sensitive(False)
+        self.btn_uninstall.connect("clicked", self.on_uninstall)
+        bottom.pack_start(self.btn_uninstall, False, False, 0)
+        vbox.pack_start(bottom, False, False, 0)
+
+        self.lbl_state = Gtk.Label(xalign=0)
+        vbox.pack_start(self.lbl_state, False, False, 0)
+
+        self.connect("destroy", Gtk.main_quit)
+        self.show_all()
+        self.load()
+
+    # ---------- quét ----------
+    def load(self):
+        if self.busy:
+            return
+        self.busy = True
+        self.spinner.start()
+        self.btn_refresh.set_sensitive(False)
+        self.list_box.foreach(lambda c: self.list_box.remove(c))
+        self.lbl_state.set_text("Đang quét app + đo dung lượng… (lần đầu có thể chậm)")
+
+        def worker():
+            apps = collect_apps()
+            GLib.idle_add(self._apply, apps)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _apply(self, apps):
+        self.apps = apps
+        self.spinner.stop()
+        self.btn_refresh.set_sensitive(True)
+        self.busy = False
+        n_data = sum(1 for a in apps if a["kb_data"] > 0)
+        self.lbl_state.set_text(
+            f"Tìm thấy {len(apps)} app/gói ({n_data} app có dữ liệu cấu hình/cache đo được). "
+            "Gói hệ thống thiết yếu bị khóa (xám).")
+        self.populate()
+
+    # ---------- danh sách ----------
+    def populate(self):
+        query = self.entry_filter.get_text().strip().lower()
+        mode = self.combo.get_active()
+        items = [a for a in self.apps
+                 if not query or query in a["label"].lower() or query in (a.get("pkg") or "").lower()]
+        if mode == 0:
+            items.sort(key=lambda a: a["kb"] + a["kb_data"], reverse=True)
+        elif mode == 1:
+            items.sort(key=lambda a: a["label"].lower())
+        else:
+            items.sort(key=lambda a: (a["source"], a["label"].lower()))
+        self.list_box.foreach(lambda c: self.list_box.remove(c))
+        self.rows = []
+        if not items:
+            empty = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+            lbl = Gtk.Label(label="Không tìm thấy ứng dụng phù hợp.")
+            btn = Gtk.Button(label="Xóa bộ lọc")
+            btn.connect("clicked", lambda _b: self.entry_filter.set_text(""))
+            empty.pack_start(lbl, False, False, 0)
+            empty.pack_start(btn, False, False, 0)
+            self.list_box.pack_start(empty, False, False, 10)
+            self.list_box.show_all()
+            self._update_total()
+            return
+        for a in items:
+            self.list_box.pack_start(self._row(a), False, False, 0)
+        self.list_box.show_all()
+        self._update_total()
+
+    def _row(self, a):
+        card = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        card.get_style_context().add_class("card")
+        if a["protected"]:
+            card.get_style_context().add_class("locked")
+        chk = Gtk.CheckButton()
+        chk.set_sensitive(not a["protected"])
+        chk.set_valign(Gtk.Align.CENTER)
+        if a["protected"]:
+            chk.set_tooltip_text("Hệ thống — không nên gỡ từ đây")
+        else:
+            chk.set_tooltip_text(f"Gỡ {a['label']}")
+            chk.connect("toggled", lambda _c: self._update_total())
+        self.rows.append((chk, a))
+        card.pack_start(chk, False, False, 0)
+        icon = Gtk.Image.new_from_icon_name(a.get("icon") or "application-x-executable",
+                                            Gtk.IconSize.DND)
+        card.pack_start(icon, False, False, 0)
+        info = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        t = Gtk.Label(xalign=0)
+        t.set_markup(f"<b>{GLib.markup_escape_text(a['label'])}</b>  <small>· {a['source']}"
+                     f"{' · hệ thống (khóa)' if a['protected'] else ''}</small>")
+        d = Gtk.Label(xalign=0)
+        d.set_markup(f"<small>{GLib.markup_escape_text((a.get('desc') or '')[:110])}</small>")
+        d.set_ellipsize(3)
+        info.pack_start(t, False, False, 0)
+        info.pack_start(d, False, False, 0)
+        card.pack_start(info, True, True, 0)
+        size = Gtk.Label(xalign=1.0)
+        total_kb = a["kb"] + a["kb_data"]
+        detail = human_size(a["kb"]) if a["kb"] else "—"
+        if a["kb_data"]:
+            detail += f" + {human_size(a['kb_data'])} dữ liệu"
+        size.set_markup(f"<b>{human_size(total_kb)}</b>\n<small>{detail}</small>")
+        size.set_size_request(150, -1)
+        card.pack_start(size, False, False, 0)
+        return card
+
+    def _selected(self) -> list[dict]:
+        return [a for chk, a in self.rows if chk.get_active()]
+
+    def _update_total(self, *_a):
+        sel = self._selected()
+        total = sum(a["kb"] + a["kb_data"] for a in sel)
+        self.lbl_total.set_text(f"Đã chọn: {len(sel)} app · ~{human_size(total)} sẽ giải phóng")
+        self.btn_uninstall.set_sensitive(bool(sel) and not self.busy)
+
+    # ---------- gỡ ----------
+    def on_uninstall(self, _btn):
+        if self.busy:
+            return
+        sel = self._selected()
+        if not sel:
+            return
+        apt_pkgs = [a["pkg"] for a in sel if a["source"] == "APT" and a.get("pkg")]
+        fp_ids = [a["pkg"] for a in sel if a["source"] == "Flatpak"]
+        data_dirs = []
+        for a in sel:
+            for d in DATA_DIRS.get(a["pkg"], []):
+                data_dirs.append(d)
+            if a["source"] == "Flatpak":
+                data_dirs.append(f"~/.var/app/{a['pkg']}")
+        names = "\n".join("• " + a["label"] for a in sel[:12]) + \
+                ("\n• …" if len(sel) > 12 else "")
+        dlg = Gtk.MessageDialog(transient_for=self, modal=True,
+                                message_type=Gtk.MessageType.WARNING, buttons=Gtk.ButtonsType.NONE)
+        dlg.set_markup(f"<b>Gỡ {len(sel)} app?</b>\n\n{GLib.markup_escape_text(names)}\n\n"
+                       "• purge gỡ cả cấu hình hệ thống của gói (dữ liệu cá nhân vẫn còn).\n"
+                       "• Tùy chọn bên dưới dọn luôn cấu hình/cache trong thư mục HOME của app.")
+        dlg.add_buttons("Hủy", Gtk.ResponseType.CANCEL, "Gỡ", Gtk.ResponseType.OK)
+        area = dlg.get_message_area()
+        chk_data = Gtk.CheckButton(label="Dọn cả cấu hình/cache còn sót trong HOME")
+        chk_data.set_active(True)
+        area.pack_start(chk_data, False, False, 2)
+        chk_auto = Gtk.CheckButton(label="Gỡ cả gói phụ thuộc không còn dùng (autoremove)")
+        chk_auto.set_active(True)
+        area.pack_start(chk_auto, False, False, 2)
+        dlg.show_all()
+        if dlg.run() != Gtk.ResponseType.OK:
+            dlg.destroy()
+            return
+        do_data = chk_data.get_active()
+        do_auto = chk_auto.get_active()
+        dlg.destroy()
+
+        self.busy = True
+        self.spinner.start()
+        self.btn_uninstall.set_sensitive(False)
+        self.lbl_state.set_text("Đang gỡ… (có thể hỏi quyền quản trị)")
+        self._append_log = getattr(self, "_append_log", None)
+
+        def worker():
+            def say(t):
+                GLib.idle_add(self.lbl_state.set_text, t)
+            if apt_pkgs:
+                say(f"Đang gỡ {len(apt_pkgs)} gói APT (purge)…")
+                sh(["pkexec", "bash", "-c",
+                    "DEBIAN_FRONTEND=noninteractive apt-get purge -y " + " ".join(apt_pkgs)], timeout=1800)
+                if do_auto:
+                    sh(["pkexec", "bash", "-c",
+                        "DEBIAN_FRONTEND=noninteractive apt-get autoremove -y --purge"], timeout=1800)
+            if do_data and data_dirs:
+                say("Đang dọn cấu hình/cache còn sót…")
+                for d in data_dirs:
+                    d = os.path.expanduser(d)
+                    if os.path.isdir(d) and not os.path.islink(d) and d.startswith(os.path.expanduser("~")):
+                        shutil.rmtree(d, ignore_errors=True)
+            if fp_ids:
+                say(f"Đang gỡ {len(fp_ids)} app Flatpak…")
+                sh(["flatpak", "uninstall", "-y", *(["--delete-data"] if do_data else []), *fp_ids],
+                   timeout=1800)
+            GLib.idle_add(self._after_uninstall)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _after_uninstall(self):
+        self.spinner.stop()
+        self.busy = False
+        self.lbl_state.set_text(f"Hoàn tất lúc {datetime.now():%H:%M:%S} — quét lại danh sách…")
+        rc, out = sh(["df", "-BG", "/"], timeout=10)
+        if rc == 0:
+            self.lbl_state.set_text(f"Hoàn tất. {out.strip().splitlines()[-1]}")
+        self.load()
+        return False
+
+
+CSS = b"""
+window, box, label { background-color: #17181c; color: #e6e6e6; }
+.card { background-color: #1e2026; border: 1px solid #2f323a; border-radius: 10px; padding: 8px 10px; }
+.card.locked { background-color: #191a1f; border-color: #24262c; }
+button { background-image: none; background-color: #24262c; color: #e6e6e6;
+         border: 1px solid #3a3d46; border-radius: 6px; padding: 6px 14px; box-shadow: none; }
+button:hover { background-color: #2f323a; }
+button.primary { background-color: #2f6feb; color: #ffffff; }
+button:disabled { color: #6b6e76; background-color: #1d1f23; }
+entry { background-color: #101115; color: #e6e6e6; border: 1px solid #3a3d46; border-radius: 6px; padding: 6px; }
+checkbutton { color: #e6e6e6; }
+"""
+
+
+def apply_css(_win):
+    try:
+        theme = Gtk.Settings.get_default().get_property("gtk-theme-name") or ""
+        if "light" in theme.lower():
+            return
+    except Exception:
+        pass
+    try:
+        provider = Gtk.CssProvider()
+        provider.load_from_data(CSS)
+        screen = Gdk.Screen.get_default()
+        if screen is not None:
+            Gtk.StyleContext.add_provider_for_screen(
+                screen, provider, Gtk.STYLE_PROVIDER_PRIORITY_USER)
+    except Exception:
+        pass
+
+
+def cli_list() -> int:
+    apps = collect_apps()
+    apps.sort(key=lambda a: a["kb"] + a["kb_data"], reverse=True)
+    print(f"{'DUNG LƯỢNG':>12}  {'NGUỒN':<9} TÊN (gói)")
+    for a in apps:
+        lock = " [hệ thống]" if a["protected"] else ""
+        data = f" + {human_size(a['kb_data'])} dữ liệu" if a["kb_data"] else ""
+        print(f"{human_size(a['kb'] + a['kb_data']):>12}  {a['source']:<9} "
+              f"{a['label']} ({a.get('pkg') or '?'}){lock}{data}")
+    return 0
+
+
+def main() -> int:
+    argv = sys.argv[1:]
+    if "--list" in argv:
+        return cli_list()
+    if "--help" in argv or "-h" in argv:
+        print("BytwX Uninstaller — gỡ app sạch rác, sắp theo dung lượng\n"
+              "  bytwx-uninstaller          mở giao diện\n"
+              "  bytwx-uninstaller --list   in danh sách app + dung lượng (không cần root)")
+        return 0
+    try:
+        UninstallApp()
+        Gtk.main()
+    except Exception as exc:  # noqa: BLE001
+        print(f"Không mở được BytwX Uninstaller: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

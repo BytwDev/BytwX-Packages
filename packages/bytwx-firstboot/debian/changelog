@@ -1,4 +1,10 @@
-bytwx-firstboot (0.3+bytwx1) adrien; urgency=medium
+bytwx-firstboot (0.4+bytwx1) bytwx; urgency=medium
+
+  * chon preset hieu ung (Tu dong / Muot / Kinh mo / Nhe) — auto phat hien may ao bang systemd-detect-virt; log 0.4
+
+ -- Bytw <duonghoangkkirru138dz@gmail.com>  Tue, 23 Dec 2026 19:35:00 +0700
+
+bytwx-firstboot (0.4+bytwx1) adrien; urgency=medium
 
   * BytwX 0.2: đổi thành trợ lý 4 bước có thể quay lại / bỏ qua từng bước:
     (1) Ngôn ngữ & bàn phím, (2) Phần cứng & nguồn (power-profiles-daemon, Bluetooth,

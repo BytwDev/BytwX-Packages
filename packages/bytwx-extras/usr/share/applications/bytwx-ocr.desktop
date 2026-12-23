@@ -1,0 +1,10 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Lấy chữ từ màn hình (OCR)
+Comment=Chọn vùng màn hình, tự copy chữ vào clipboard (tiếng Việt/Anh)
+Exec=bytwx-ocr
+Icon=bytwx-logo
+Terminal=false
+Categories=Utility;Graphics;
+Keywords=ocr;chữ;ảnh;copy;

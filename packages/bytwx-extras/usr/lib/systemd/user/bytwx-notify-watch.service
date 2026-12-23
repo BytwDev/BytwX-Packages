@@ -1,0 +1,10 @@
+[Unit]
+Description=BytwX Notify Watch — cảnh báo nhẹ nhàng (ổ đầy, CPU nóng, DB ClamAV, Timeshift)
+Documentation=https://github.com/BytwDev/BytwX-OS
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/bytwx-notify-watch
+Nice=10
+# Lỗi một mục chỉ bỏ qua, không đánh dấu unit failed
+SuccessExitStatus=0 1

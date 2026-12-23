@@ -1,0 +1,139 @@
+#!/usr/bin/env bash
+# language: bash · file: BytwX-Tools/bytwx-extras/bin/bytwx-nightlight
+# BytwX Night Light — ánh sáng đêm tự động (19:00 → 06:00) bằng redshift:
+#   --auto            : gọi bởi systemd user timer mỗi 10 phút — tự bật/tắt theo giờ
+#   on [temp]         : bật thủ công ngay (2700–6500)
+#   off               : tắt ngay (khôi phục màu)
+#   auto on|off       : bật/tắt chế độ tự động theo giờ
+#   temp <2700-6500>  : đổi nhiệt độ (áp ngay nếu đang bật)
+#   status
+# Cấu hình: ~/.config/bytwx/nightlight.conf — State: ~/.cache/bytwx/nightlight.state
+set -uo pipefail
+
+CFG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/bytwx"
+CONF="$CFG_DIR/nightlight.conf"
+STATE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/bytwx"
+STATE="$STATE_DIR/nightlight.state"
+
+notify_once() {
+  # Chỉ thông báo 1 lần/ngày cho cùng loại (tránh spam khi timer chạy mỗi 10 phút)
+  local key="$1" msg="$2"
+  local stamp; stamp="$(date +%Y%m%d)"
+  mkdir -p "$STATE_DIR"
+  [ "$(cat "$STATE_DIR/nightlight-notify-$key" 2>/dev/null)" = "$stamp" ] && return 0
+  printf '%s\n' "$stamp" > "$STATE_DIR/nightlight-notify-$key"
+  command -v notify-send >/dev/null 2>&1 && \
+    notify-send -a "BytwX" -i bytwx-logo "BytwX Night Light" "$msg" 2>/dev/null
+}
+
+conf_get() { grep -E "^$1=" "$CONF" 2>/dev/null | tail -n1 | cut -d= -f2- ; }
+conf_set() {
+  mkdir -p "$CFG_DIR"
+  [ -f "$CONF" ] || printf 'enabled=1\nauto=1\ntemp=4000\nstart=19:00\nend=06:00\n' > "$CONF"
+  sed -i "/^$1=/d" "$CONF"; printf '%s=%s\n' "$1" "$2" >> "$CONF"
+}
+conf_ensure() {
+  [ -f "$CONF" ] || printf 'enabled=1\nauto=1\ntemp=4000\nstart=19:00\nend=06:00\n' > "$CFG_DIR/nightlight.conf"
+}
+state_get() { cat "$STATE/$1" 2>/dev/null || echo ""; }
+state_set() { mkdir -p "$STATE_DIR"; printf '%s\n' "$2" > "$STATE_DIR/$1"; }
+
+clamp_temp() {
+  local t="${1:-4000}"
+  [[ "$t" =~ ^[0-9]+$ ]] || t=4000
+  [ "$t" -lt 2700 ] && t=2700
+  [ "$t" -gt 6500 ] && t=6500
+  echo "$t"
+}
+
+in_window() {
+  # true nếu giờ hiện tại nằm trong [start, end) — hỗ trợ khoảng qua nửa đêm
+  local start end now
+  start="$(conf_get start || echo 19:00)"; end="$(conf_get end || echo 06:00)"
+  now="$(date +%H:%M)"
+  python3 - "$now" "$start" "$end" <<'PY'
+import sys
+now, start, end = (int(x.split(':')[0]) * 60 + int(x.split(':')[1]) for x in sys.argv[1:4])
+if start <= end:
+    print("yes" if start <= now < end else "no")
+else:
+    print("yes" if now >= start or now < end else "no")
+PY
+}
+
+apply() {
+  # $1 = 4000  → redshift -O (giữ màu sau khi thoát)
+  command -v redshift >/dev/null 2>&1 && redshift -O "$1" >/dev/null 2>&1
+}
+reset() {
+  command -v redshift >/dev/null 2>&1 && redshift -P >/dev/null 2>&1
+}
+
+case "${1:-status}" in
+  --auto|auto-run)
+    conf_ensure
+    if [ "$(conf_get auto)" = "1" ] && [ "$(conf_get enabled)" = "1" ]; then
+      if ! command -v redshift >/dev/null 2>&1; then
+        notify_once no-redshift "Ánh sáng đêm cần redshift — cài: sudo apt install redshift"
+        exit 0
+      fi
+      if [ "$(in_window)" = "yes" ]; then
+        [ "$(state_get applied)" = "$(clamp_temp "$(conf_get temp)")" ] && exit 0
+        apply "$(clamp_temp "$(conf_get temp)")"
+        state_set applied "$(clamp_temp "$(conf_get temp)")"
+      else
+        if [ -n "$(state_get applied)" ]; then
+          reset
+          state_set applied ""
+        fi
+      fi
+    fi
+    ;;
+  on)
+    conf_ensure
+    t="$(clamp_temp "${2:-$(conf_get temp)}")"
+    if ! command -v redshift >/dev/null 2>&1; then
+      notify_once no-redshift "Ánh sáng đêm cần redshift — cài: sudo apt install redshift"
+      exit 1
+    fi
+    conf_set enabled 1; conf_set manual 1; conf_set temp "$t"
+    apply "$t"; state_set applied "$t"
+    echo "Đã bật ánh sáng đêm ($t K)."
+    ;;
+  off)
+    conf_ensure
+    conf_set manual 0
+    reset; state_set applied ""
+    echo "Đã tắt ánh sáng đêm."
+    ;;
+  auto)
+    conf_ensure
+    case "${2:-on}" in
+      on)  conf_set auto 1; conf_set manual 0; echo "Bật chế độ tự động theo giờ ($(conf_get start) → $(conf_get end))." ;;
+      off) conf_set auto 0; echo "Tắt chế độ tự động." ;;
+      *)   echo "Dùng: bytwx-nightlight auto on|off" ;;
+    esac
+    ;;
+  temp)
+    conf_ensure
+    t="$(clamp_temp "${2:-4000}")"
+    conf_set temp "$t"
+    if [ -n "$(state_get applied)" ] || [ "$(conf_get manual)" = "1" ]; then
+      apply "$t"; state_set applied "$t"
+    fi
+    echo "Nhiệt độ màu: $t K"
+    ;;
+  status)
+    conf_ensure
+    if ! command -v redshift >/dev/null 2>&1; then
+      echo "redshift: CHƯA CÀI (sudo apt install redshift)"
+    else
+      echo "Ánh sáng đêm: $([ "$(conf_get enabled)" = "1" ] && echo BẬT || echo TẮT) — auto=$([ "$(conf_get auto)" = "1" ] && echo yes || echo no), temp=$(conf_get temp) K, giờ $(conf_get start) → $(conf_get end)"
+      echo "Đang áp màu: $([ -n "$(state_get applied)" ] && echo "yes ($(state_get applied) K)" || echo no)"
+    fi
+    ;;
+  -h|--help|help|*)
+    sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
+    ;;
+esac
+exit 0

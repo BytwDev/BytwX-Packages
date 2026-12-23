@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# language: bash · file: BytwX-Tools/bytwx-extras/bin/bytwx-notify-watch
+# BytwX Notify Watch — cảnh báo chủ động NHẸ NHÀNG (chạy bởi systemd user timer mỗi giờ):
+#   - Ổ đĩa / còn < 10% trống
+#   - CPU nóng bất thường (> 85°C)
+#   - DB virus ClamAV quá 7 ngày chưa cập nhật (hoặc chưa có)
+#   - Lâu quá 14 ngày chưa có mốc khôi phục Timeshift
+# Mỗi loại chỉ thông báo TỐI ĐA 1 LẦN/NGÀY. Không có vấn đề gì → không thông báo.
+# Test: bytwx-notify-watch --dry-run (in ra sẽ thông báo gì, không gửi).
+set -uo pipefail
+
+DRY=0
+[ "${1:-}" = "--dry-run" ] && DRY=1
+
+STATE_BASE="${XDG_STATE_HOME:-$HOME/.local/state}/bytwx/notify-watch"
+mkdir -p "$STATE_BASE" 2>/dev/null || true
+
+say_dry() { printf '[dry-run] %s\n' "$*"; }
+
+notify_once() {
+  # $1 = key loại cảnh báo, $2 = nội dung
+  local key="$1" msg="$2"
+  local stamp; stamp="$(date +%Y%m%d)"
+  if [ -f "$STATE_BASE/$key" ] && [ "$(cat "$STATE_BASE/$key" 2>/dev/null)" = "$stamp" ]; then
+    return 0   # đã báo hôm nay rồi — không spam
+  fi
+  if [ "$DRY" = "1" ]; then
+    say_dry "$msg"
+    return 0
+  fi
+  printf '%s\n' "$stamp" > "$STATE_BASE/$key" 2>/dev/null || true
+  if command -v notify-send >/dev/null 2>&1; then
+    notify-send -u normal -a "BytwX" -i bytwx-logo "BytwX cảnh báo" "$msg" 2>/dev/null || true
+  fi
+}
+
+# --- a) Ổ đĩa sắp đầy ---
+if command -v df >/dev/null 2>&1; then
+  read -r _ _ _ _ use_pct _ < <(df -P / | awk 'NR==2')
+  use="${use_pct%\%}"
+  free_gb="$(df -BG / | awk 'NR==2 {print $4}' | tr -d 'G')"
+  if [ "${use:-0}" -ge 90 ]; then
+    notify_once disk "Ổ đĩa sắp đầy — còn ${free_gb:-?} GB trống. Mở BytwX Clean để dọn rác."
+  fi
+fi
+
+# --- b) CPU nóng bất thường ---
+max_temp=0
+for zone in /sys/class/thermal/thermal_zone*; do
+  [ -r "$zone/type" ] || continue
+  ztype="$(cat "$zone/type" 2>/dev/null || true)"
+  case "$ztype" in
+    x86_pkg_temp|k10temp|coretemp|cpu-thermal|cpu_thermal|acpitz)
+      t="$(cat "$zone/temp" 2>/dev/null || echo 0)"
+      [ "$t" -gt "$max_temp" ] && max_temp="$t"
+      ;;
+  esac
+done
+if [ "$max_temp" -ge 85000 ]; then
+  c=$(( max_temp / 1000 ))
+  notify_once hot "CPU đang nóng bất thường (${c}°C) — kiểm tra quạt hoặc tác vụ nặng (btop)."
+fi
+
+# --- c) DB virus ClamAV ---
+if command -v clamscan >/dev/null 2>&1; then
+  db=""
+  for f in /var/lib/clamav/daily.cvd /var/lib/clamav/daily.cld; do
+    [ -f "$f" ] && { db="$f"; break; }
+  done
+  if [ -z "$db" ]; then
+    notify_once clamav "Chưa có cơ sở dữ liệu virus ClamAV — mở BytwX Update để cập nhật."
+  else
+    age_days=$(( ( $(date +%s) - $(stat -c %Y "$db" 2>/dev/null || echo 0) ) / 86400 ))
+    [ "$age_days" -gt 7 ] && \
+      notify_once clamav "DB virus ClamAV đã $age_days ngày chưa cập nhật — mở BytwX Update."
+  fi
+fi
+
+# --- d) Snapshot Timeshift quá cũ ---
+if command -v timeshift >/dev/null 2>&1 || [ -x /usr/bin/bytwx-restore ]; then
+  if [ -x /usr/bin/bytwx-restore ] && /usr/bin/bytwx-restore --check-recent 14 >/dev/null 2>&1; then
+    : # có snapshot trong 14 ngày — tốt
+  elif [ -x /usr/bin/bytwx-restore ]; then
+    notify_once snapshot "Đã lâu chưa có mốc khôi phục Timeshift — mở BytwX Restore để lưu mốc."
+  elif [ -d /timeshift/snapshots ]; then
+    latest="$(find /timeshift/snapshots -mindepth 1 -maxdepth 1 -type d -printf '%T@\n' 2>/dev/null | sort -n | tail -n1 || true)"
+    if [ -z "$latest" ] || [ "$latest" = "0" ]; then
+      notify_once snapshot "Chưa có mốc khôi phục Timeshift nào — nên tạo một mốc (BytwX Restore)."
+    else
+      now="$(date +%s)"
+      age_days=$(( (now - ${latest%.*}) / 86400 ))
+      [ "$age_days" -gt 14 ] && \
+        notify_once snapshot "Mốc Timeshift mới nhất đã $age_days ngày — nên lưu mốc mới (BytwX Restore)."
+    fi
+  fi
+fi
+
+exit 0

@@ -1,0 +1,106 @@
+#!/usr/bin/env bash
+# language: bash · file: BytwX-Tools/bytwx-extras/bin/bytwx-boost
+# BytwX Boost — chế độ Game / Hiệu năng 1 chạm:
+#   on      : power-profiles-daemon → performance, tạm tắt picom, bật Không làm phiền
+#   off     : trả lại đúng như cũ (power profile, picom, DND)
+#   toggle / status
+# State: ~/.config/bytwx/boost.state (key=value). Khi TẮT thì trả lại như cũ.
+set -uo pipefail
+
+STATE_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/bytwx"
+STATE="$STATE_DIR/boost.state"
+
+notify() {
+  if command -v notify-send >/dev/null 2>&1; then
+    notify-send -a "BytwX" -i bytwx-logo "BytwX Boost" "$1" 2>/dev/null
+  else
+    echo "[bytwx-boost] $1" >&2
+  fi
+}
+
+get_state() { grep -E "^$1=" "$STATE" 2>/dev/null | tail -n1 | cut -d= -f2- ; }
+set_state() { mkdir -p "$STATE_DIR"; touch "$STATE"; sed -i "/^$1=/d" "$STATE"; printf '%s=%s\n' "$1" "$2" >> "$STATE"; }
+del_state() { [ -f "$STATE" ] && sed -i "/^$1=/d" "$STATE"; }
+
+power_profile() {
+  command -v powerprofilesctl >/dev/null 2>&1 && powerprofilesctl get 2>/dev/null || echo "unknown"
+}
+
+set_power_profile() {
+  # $1 = profile; thử user trước rồi pkexec (lỗi quyền), không thành công chỉ cảnh báo
+  command -v powerprofilesctl >/dev/null 2>&1 || return 0
+  powerprofilesctl set "$1" >/dev/null 2>&1 && return 0
+  pkexec powerprofilesctl set "$1" >/dev/null 2>&1 && return 0
+  return 1
+}
+
+set_dnd() {
+  # $1 = true|false — Không làm phiền của xfce4-notifyd
+  command -v xfconf-query >/dev/null 2>&1 || return 0
+  if xfconf-query -c xfce4-notifyd -p /do-not-disturb >/dev/null 2>&1; then
+    xfconf-query -c xfce4-notifyd -p /do-not-disturb -s "$1" >/dev/null 2>&1 || true
+  else
+    xfconf-query -c xfce4-notifyd -p /do-not-disturb -n -t bool -s "$1" >/dev/null 2>&1 || true
+  fi
+}
+
+picom_running() { pgrep -x picom >/dev/null 2>&1; }
+
+case "${1:-toggle}" in
+  on)
+    if [ "$(get_state active)" = "1" ]; then
+      notify "Chế độ Game đang BẬT rồi."
+      exit 0
+    fi
+    # Lưu trạng thái gốc
+    set_state profile "$(power_profile)"
+    if picom_running; then set_state picom 1; else set_state picom 0; fi
+    if command -v xfconf-query >/dev/null 2>&1; then
+      dnd_old="$(xfconf-query -c xfce4-notifyd -p /do-not-disturb 2>/dev/null || echo false)"
+      set_state dnd "$dnd_old"
+    fi
+    # Bật chế độ Game
+    if ! set_power_profile performance; then
+      notify "Không đổi được power profile (cần power-profiles-daemon) — vẫn tắt hiệu ứng + tắt thông báo."
+    fi
+    if picom_running || [ -f "${XDG_CONFIG_HOME:-$HOME/.config}/autostart/bytwx-picom.desktop" ]; then
+      command -v bytwx-effects >/dev/null 2>&1 && bytwx-effects light >/dev/null 2>&1 || pkill -x picom >/dev/null 2>&1 || true
+    fi
+    set_dnd true
+    set_state active 1
+    notify "🎮 Đã bật chế độ Game (Hiệu năng + tắt hiệu ứng + không làm phiền). Tắt: bytwx-boost off"
+    ;;
+  off)
+    if [ "$(get_state active)" != "1" ]; then
+      notify "Chế độ Game đang TẮT."
+      exit 0
+    fi
+    prof="$(get_state profile)"; [ -z "$prof" ] && prof="balanced"
+    set_power_profile "$prof" || true
+    # Trả lại hiệu ứng như cũ
+    if [ "$(get_state picom)" = "1" ] || pgrep -x picom >/dev/null 2>&1; then
+      preset="smooth"
+      pf="${XDG_CONFIG_HOME:-$HOME/.config}/bytwx/effects.preset"
+      [ -f "$pf" ] && preset="$(head -n1 "$pf" | tr -d '[:space:]')"
+      command -v bytwx-effects >/dev/null 2>&1 && bytwx-effects "$preset" >/dev/null 2>&1 || true
+    else
+      command -v bytwx-effects >/dev/null 2>&1 && bytwx-effects light >/dev/null 2>&1 || true
+    fi
+    set_dnd "$(get_state dnd || echo false)"
+    del_state active; del_state profile; del_state picom; del_state dnd
+    notify "Đã tắt chế độ Game — trả lại như cũ."
+    ;;
+  toggle)
+    if [ "$(get_state active)" = "1" ]; then exec "$0" off; else exec "$0" on; fi
+    ;;
+  status)
+    if [ "$(get_state active)" = "1" ]; then
+      echo "BẬT (power=$(power_profile), picom=$(pgrep -x picom >/dev/null 2>&1 && echo chạy || echo tắt))"
+    else
+      echo "TẮT (power=$(power_profile))"
+    fi
+    ;;
+  -h|--help|help|*)
+    sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'
+    ;;
+esac

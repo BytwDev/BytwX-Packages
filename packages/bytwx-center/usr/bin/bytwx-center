@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 # language: Python 3 (PyGObject GTK3) · file: BytwX-Tools/bytwx-center/bytwx-center
-# BytwX Center 0.3 — trung tâm vận hành của BytwX:
-#   Tab Thiết bị   : âm thanh, mạng, bluetooth, driver + đổi bố cục Win11/Truyền thống + bật/tắt picom
+# BytwX Center 0.4 — trung tâm vận hành của BytwX:
+#   Tab Thiết bị   : âm thanh, mạng, bluetooth, driver + đổi bố cục Win11/Truyền thống + preset hiệu ứng (light/smooth/blur)
 #   Tab Gói việc làm: 3 gói cài một chạm (Dev, Đồ họa, Sáng tạo & Văn phòng) — ISO vẫn gọn, tải khi cần
 #   Tab Cài nhanh  : cài app phổ biến theo nhu cầu (APT + Flatpak) để ISO khỏi phình
+#   Tab Tiện ích   : DNS 1 chạm, QR Wi-Fi, quyền riêng tư (mic/camera/bt), Boost, Tập trung,
+#                    phân tích dung lượng, Spotlight, OCR (gọi bytwx-extras)
 #   Tab Cập nhật   : mở BytwX Update (công cụ hợp nhất) + apt/ClamAV dự phòng
 #   Tab Dịch vụ    : bật/tắt dịch vụ nền để tiết kiệm RAM (bluetooth, cups, avahi, ModemManager, timer...)
-#   Tab Khôi phục  : Timeshift (snapshot, list) + hướng dẫn cứu hộ
+#   Tab Khôi phục  : Timeshift (snapshot, list) + Sửa lỗi gói 1 chạm (dpkg --configure -a...) + cứu hộ
 #   Tab Hệ thống   : zram, sysctl, GPU, sức khỏe SSD/NVMe (smartctl), dịch vụ then chốt, dịch vụ lỗi
 # Chạy: python3 bytwx-center — thao tác quyền đi qua pkexec, app không chạy sudo.
 
@@ -113,6 +115,12 @@ def clamav_db_status() -> str:
 
 def apply_css():
     try:
+        theme = Gtk.Settings.get_default().get_property("gtk-theme-name") or ""
+        if "light" in theme.lower():
+            return  # theme sáng (Fluent-Light) tự lo — không nạp CSS tối
+    except Exception:
+        pass
+    try:
         provider = Gtk.CssProvider()
         provider.load_from_data(APP_CSS)
         screen = Gdk.Screen.get_default()
@@ -215,6 +223,7 @@ class CenterApp(Gtk.Window):
         nb.append_page(self._tab_devices(), Gtk.Label(label="Thiết bị"))
         nb.append_page(self._tab_work_bundles(), Gtk.Label(label="Gói việc làm"))
         nb.append_page(self._tab_quick_apps(), Gtk.Label(label="Cài nhanh"))
+        nb.append_page(self._tab_utilities(), Gtk.Label(label="Tiện ích"))
         nb.append_page(self._tab_updates(), Gtk.Label(label="Cập nhật"))
         nb.append_page(self._tab_services(), Gtk.Label(label="Dịch vụ"))
         nb.append_page(self._tab_recovery(), Gtk.Label(label="Khôi phục"))
@@ -356,20 +365,32 @@ class CenterApp(Gtk.Window):
 
     def _refresh_effects_label(self):
         rc, out = run_cmd(["bytwx-effects", "status"], timeout=10)
-        on = False
+        label = "Hiệu ứng: ?"
         if rc == 0:
-            on = "ĐANG CHẠY" in out
-        self.btn_effects.set_label("Hiệu ứng picom: Bật" if on else "Hiệu ứng picom: Tắt")
+            if "KÍNH MỜ" in out or "blur" in out:
+                label = "Hiệu ứng: Kính mờ"
+            elif "MƯỢT" in out or "picom" in out.lower():
+                label = "Hiệu ứng: Mượt"
+            elif "NHẸ" in out:
+                label = "Hiệu ứng: Nhẹ"
+        self.btn_effects.set_label(label)
 
     def _toggle_effects(self):
         if not shutil.which("bytwx-effects"):
             self._set_text(self.tv_devices, "[!] Chưa có lệnh 'bytwx-effects' (thuộc BytwX-Desktop).")
             return
+        # Xoay vòng 3 preset: light -> smooth -> blur -> light (tương thích bản cũ: on/off)
         rc, out = run_cmd(["bytwx-effects", "status"], timeout=10)
-        want = "off" if (rc == 0 and "ĐANG CHẠY" in out) else "on"
-        rc, out = run_cmd(["bytwx-effects", want], timeout=30)
+        cur = "light"
+        if rc == 0:
+            if "KÍNH MỜ" in out or "blur" in out:
+                cur = "blur"
+            elif "MƯỢT" in out or "picom" in out.lower():
+                cur = "smooth"
+        nxt = {"light": "smooth", "smooth": "blur", "blur": "light"}[cur]
+        rc, out = run_cmd(["bytwx-effects", nxt], timeout=30)
         self._refresh_effects_label()
-        self._set_text(self.tv_devices, out or ("Đã bật hiệu ứng." if want == "on" else "Đã tắt hiệu ứng."))
+        self._set_text(self.tv_devices, out or f"Đã chuyển hiệu ứng sang {nxt}.")
 
     # ---------- TAB: Gói việc làm ----------
     def _tab_work_bundles(self) -> Gtk.Widget:
@@ -732,6 +753,16 @@ class CenterApp(Gtk.Window):
         for b in (self.btn_snapshot, self.btn_list, self.btn_ts):
             row.pack_start(b, False, False, 0)
         box.pack_start(row, False, False, 0)
+        # Sửa lỗi gói 1 chạm (0.4): dpkg dở cài / apt -f install / dọn lock an toàn
+        row2 = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self.btn_repair = Gtk.Button(label="Khôi phục / Sửa lỗi gói")
+        self.btn_repair.set_tooltip_text(
+            "dpkg --configure -a + apt-get -f install + dọn lock APT (chỉ khi không có tiến trình apt đang chạy)")
+        self.btn_repair.connect("clicked", lambda _b: self._repair_packages())
+        row2.pack_start(self.btn_repair, False, False, 0)
+        self.lbl_repair = Gtk.Label(xalign=0)
+        row2.pack_start(self.lbl_repair, True, True, 0)
+        box.pack_start(row2, False, False, 0)
         self.lbl_rec = Gtk.Label(xalign=0)
         box.pack_start(self.lbl_rec, False, False, 0)
         scroll, self.tv_rec = self._textview()
@@ -767,6 +798,155 @@ class CenterApp(Gtk.Window):
             [("pkexec timeshift --list", ["pkexec", "timeshift", "--list"], 120)],
             lambda: self.lbl_rec.set_text("Đã liệt kê snapshot."),
             self.tv_rec, [self.btn_snapshot, self.btn_list, self.btn_ts])
+
+    def _repair_packages(self):
+        """Phòng khi mất mạng/tắt máy ngang lúc update: dpkg dở cài + apt -f + dọn lock."""
+        if not shutil.which("dpkg"):
+            self.lbl_repair.set_text("[!] Không có dpkg (không phải Linux?).")
+            return
+        self.busy = True
+        self.btn_repair.set_sensitive(False)
+        self.lbl_repair.set_text("Đang sửa… (hỏi quyền quản trị)")
+        buf = self.tv_rec.get_buffer()
+        buf.insert(buf.get_end_iter(), "\n=== Sửa lỗi gói (dpkg --configure -a + apt -f install) ===\n")
+
+        def worker():
+            # Chỉ xóa lock khi KHÔNG có tiến trình apt/dpkg đang chạy (an toàn tuyệt đối)
+            script = (
+                "if pgrep -x apt >/dev/null || pgrep -x apt-get >/dev/null || pgrep -x dpkg >/dev/null; then "
+                "echo 'Có tiến trình apt/dpkg đang chạy — HỦY (chờ xong rồi sửa).'; exit 3; fi; "
+                "rm -f /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock /var/cache/apt/archives/lock /var/lib/apt/lists/lock; "
+                "dpkg --configure -a; "
+                "DEBIAN_FRONTEND=noninteractive apt-get -f install -y"
+            )
+            rc, out = run_cmd(["pkexec", "bash", "-c", script], timeout=1800)
+            GLib.idle_add(self._repair_done, rc, out)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _repair_done(self, rc, out):
+        buf = self.tv_rec.get_buffer()
+        buf.insert(buf.get_end_iter(), (out or "(không có output)") + f"\n[mã {rc}]\n")
+        self.busy = False
+        self.btn_repair.set_sensitive(True)
+        if rc == 0:
+            self.lbl_repair.set_text("✓ Đã sửa xong — chạy lại BytwX Update nếu cần.")
+        elif rc == 3:
+            self.lbl_repair.set_text("⚠ Có tiến trình apt/dpkg đang chạy — chờ xong rồi thử lại.")
+        else:
+            self.lbl_repair.set_text(f"Sửa chưa xong (mã {rc}) — xem Nhật ký.")
+        return False
+
+    # ---------- TAB: Tiện ích (bytwx-extras) ----------
+    def _tab_utilities(self) -> Gtk.Widget:
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, border_width=12)
+
+        def card(title: str, desc: str, buttons: list[tuple[str, str, list[str], str]]) -> Gtk.Widget:
+            """(nhãn, tooltip, [lệnh], gói cần) — chạy nền, log ra tv_utils."""
+            c = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+            c.get_style_context().add_class("card")
+            t = Gtk.Label(xalign=0)
+            t.set_markup(f"<b>{title}</b>  <small>— {desc}</small>")
+            c.pack_start(t, False, False, 0)
+            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+            for label, tooltip, cmd, need in buttons:
+                b = Gtk.Button(label=label)
+                b.set_tooltip_text(tooltip)
+                b.connect("clicked", self._on_util, cmd, need, label)
+                row.pack_start(b, False, False, 0)
+            c.pack_start(row, False, False, 0)
+            return c
+
+        box.pack_start(card(
+            "Đổi DNS 1 chạm", "Cloudflare (1.1.1.1) · Quad9 (chặn web độc) · AdGuard (chặn quảng cáo)",
+            [("Mặc định", "Trả về DNS tự động (DHCP)", ["bytwx-dns", "set", "default"], "bytwx-dns"),
+             ("Cloudflare", "1.1.1.1 — nhanh, tôn trọng riêng tư", ["bytwx-dns", "set", "cloudflare"], "bytwx-dns"),
+             ("Quad9", "9.9.9.9 — chặn web độc", ["bytwx-dns", "set", "quad9"], "bytwx-dns"),
+             ("AdGuard", "94.140.14.14 — chặn quảng cáo", ["bytwx-dns", "set", "adguard"], "bytwx-dns"),
+             ("Xem DNS", "DNS hiện tại", ["bytwx-dns", "status"], "bytwx-dns")]), False, False, 0)
+
+        box.pack_start(card(
+            "Chia sẻ Wi-Fi bằng mã QR", "Điện thoại quét là vào mạng, không cần gõ mật khẩu",
+            [("Tạo mã QR", "Hiện QR của Wi-Fi đang kết nối", ["bytwx-wifi-qr"], "bytwx-wifi-qr")]),
+            False, False, 0)
+
+        box.pack_start(card(
+            "Quyền riêng tư nhanh", "Tắt/mở Micro · Camera · Bluetooth trong 1 cửa sổ",
+            [("Công tắc riêng tư", "Mở bytwx-privacy", ["bytwx-privacy"], "bytwx-privacy")]),
+            False, False, 0)
+
+        box.pack_start(card(
+            "Chế độ Game / Tập trung", "Boost: hiệu năng + tắt hiệu ứng + không làm phiền · Tập trung: hẹn giờ 25/50 phút",
+            [("Bật Game", "Hiệu năng cao, tắt picom, tắt thông báo", ["bytwx-boost", "on"], "bytwx-boost"),
+             ("Tắt Game", "Trả lại như cũ", ["bytwx-boost", "off"], "bytwx-boost"),
+             ("Tập trung 25'", "Tắt thông báo 25 phút rồi tự bật lại", ["bytwx-focus", "on", "25"], "bytwx-focus"),
+             ("Tập trung 50'", "Tắt thông báo 50 phút rồi tự bật lại", ["bytwx-focus", "on", "50"], "bytwx-focus"),
+             ("Hủy tập trung", "Bật lại thông báo ngay", ["bytwx-focus", "off"], "bytwx-focus")]),
+            False, False, 0)
+
+        box.pack_start(card(
+            "Tiện tích làm việc", "Tìm kiếm Spotlight (Alt+Space) · OCR chữ từ màn hình · Clipboard · Phím tắt",
+            [("Spotlight", "Mở thanh tìm kiếm", ["bytwx-spotlight"], "bytwx-spotlight"),
+             ("OCR màn hình", "Chọn vùng → copy chữ (Việt/Anh)", ["bytwx-ocr"], "bytwx-ocr"),
+             ("Clipboard", "Lịch sử clipboard (Super+V)", ["bytwx-clipboard"], "bytwx-clipboard"),
+             ("Phím tắt", "Bảng phím tắt BytwX", ["bytwx-shortcuts"], "bytwx-shortcuts")]),
+            False, False, 0)
+
+        box.pack_start(card(
+            "Ổ đĩa & dọn dẹp", "Xem thư mục nào đang ăn hết ổ 240 GB",
+            [("Phân tích dung lượng", "Mở bytwx-analyze-disk (baobab/ncdu)", ["bytwx-analyze-disk", "/"],
+              "bytwx-analyze-disk")]), False, False, 0)
+
+        self.lbl_util = Gtk.Label(xalign=0, label="Mọi tiện ích chạy nền — thiếu gói nào sẽ hiện hướng dẫn ở Nhật ký.")
+        box.pack_start(self.lbl_util, False, False, 0)
+        scroll, self.tv_utils = self._textview()
+        box.pack_start(scroll, True, True, 0)
+        return box
+
+    def _on_util(self, btn, cmd: list[str], need: str, label: str):
+        if self.busy:
+            return
+        if need and not shutil.which(cmd[0]):
+            hint = {
+                "bytwx-dns": "bytwx-dns (gói bytwx-extras)",
+                "bytwx-wifi-qr": "bytwx-wifi-qr (bytwx-extras) + qrencode",
+                "bytwx-privacy": "bytwx-privacy (bytwx-extras)",
+                "bytwx-boost": "bytwx-boost (bytwx-extras)",
+                "bytwx-focus": "bytwx-focus (bytwx-extras)",
+                "bytwx-spotlight": "bytwx-spotlight (bytwx-extras) + rofi",
+                "bytwx-ocr": "bytwx-ocr (bytwx-extras) + tesseract-ocr-vie",
+                "bytwx-clipboard": "bytwx-clipboard (bytwx-extras) + xfce4-clipman-plugin",
+                "bytwx-shortcuts": "bytwx-shortcuts (bytwx-extras)",
+                "bytwx-analyze-disk": "bytwx-analyze-disk (bytwx-extras) hoặc baobab",
+            }.get(need, need)
+            self._set_text(self.tv_utils,
+                           f"[!] Thiếu {hint}. Cài gói bytwx-extras (và phần mềm phụ) qua BytwX Update / Cài nhanh.")
+            return
+        self.busy = True
+        btn.set_sensitive(False)
+        self.lbl_util.set_text(f"Đang chạy: {label}…")
+        buf = self.tv_utils.get_buffer()
+        buf.insert(buf.get_end_iter(), f"\n$ {label}\n")
+
+        def worker():
+            try:
+                rc, out = run_cmd(cmd, timeout=120)
+                GLib.idle_add(self._util_done, btn, rc, out, label)
+            except Exception as exc:  # noqa: BLE001
+                GLib.idle_add(self._util_done, btn, 1, str(exc), label)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _util_done(self, btn, rc, out, label):
+        buf = self.tv_utils.get_buffer()
+        buf.insert(buf.get_end_iter(), (out or "(không có output)") + f"\n[mã {rc}]\n")
+        btn.set_sensitive(True)
+        self.busy = False
+        if rc == 0:
+            self.lbl_util.set_text(f"Xong: {label} ✓")
+        else:
+            self.lbl_util.set_text(f"{label}: chưa xong (mã {rc}) — xem Nhật ký.")
+        return False
 
     # ---------- TAB 6: Hệ thống ----------
     def _tab_system(self) -> Gtk.Widget:

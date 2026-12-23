@@ -1,6 +1,6 @@
 #!/usr/bin/python3
 # language: Python 3 (PyGObject GTK3) · file: BytwX-Tools/mintwelcome/usr/lib/linuxmint/mintwelcome/mintwelcome.py
-# BytwX Welcome 0.2 — màn hình chào mừng (gói mintwelcome, giữ nguyên tên gói để tích hợp Mint).
+# BytwX Welcome 0.3 — màn hình chào mừng (gói mintwelcome, giữ nguyên tên gói để tích hợp Mint).
 # Giao diện 5 thẻ (dựng hoàn toàn bằng code, không phụ thuộc mintwelcome.ui của Mint):
 #   1. Thiết lập nhanh       — First Boot, bàn phím, bộ gõ tiếng Việt
 #   2. Phần cứng & Driver    — Driver Manager, BytwX Center (Thiết bị), bytwx-info
@@ -133,11 +133,12 @@ class WelcomeApp(Gtk.Window):
         # 3) Giao diện & Hiệu ứng
         self._card(content, "3 · Giao diện & Hiệu ứng",
                    "Mặc định: Fluent Dark + icon Fluent-dark + con trỏ BytwX + taskbar đáy 44px kiểu Windows 11. "
-                   "Đổi bố cục hoặc bật hiệu ứng bóng đổ/blur (picom) bất cứ lúc nào.",
+                   "Đổi bố cục hoặc 3 preset hiệu ứng (Nhẹ / Mượt / Kính mờ) bất cứ lúc nào.",
                    [("Win11 (mặc định)", ["bytwx-layout", "win11"], False),
                     ("Truyền thống (Mint)", ["bytwx-layout", "traditional"], False),
-                    ("Docklike", ["bytwx-layout", "docklike"], False),
-                    ("Bật / Tắt hiệu ứng picom", "effects", False),
+                    ("Hiệu ứng Mượt (picom)", ["bytwx-effects", "smooth"], False),
+                    ("Hiệu ứng Kính mờ (blur)", ["bytwx-effects", "blur"], False),
+                    ("Hiệu ứng Nhẹ (VM/FPS)", ["bytwx-effects", "light"], False),
                     ("Cài đặt giao diện XFCE", ["xfce4-appearance-settings"], False)])
 
         # 4) Gói việc làm
@@ -151,12 +152,26 @@ class WelcomeApp(Gtk.Window):
 
         # 5) Cập nhật & An toàn
         self._card(content, "5 · Cập nhật & An toàn",
-                   "BytwX Update gom mọi cập nhật vào một chỗ (gói BytwX + APT + Flatpak + firmware + ClamAV). "
-                   "BytwX Security là “Defender” của BytwX: quét virus, tường lửa, AppArmor. Timeshift tạo điểm khôi phục.",
+                   "BytwX Update gom mọi cập nhật vào một chỗ (gói BytwX + APT + Flatpak + firmware + ClamAV) "
+                   "và tự nhắc tạo mốc BytwX Restore trước khi cập nhật lớn. BytwX Security là “Defender” của BytwX.",
                    [("Mở BytwX Update", ["bytwx-update"], True),
+                    ("Mở BytwX Restore (mốc khôi phục)", ["bytwx-restore"], False),
+                    ("Mở BytwX Doctor (sửa lỗi 1 chạm)", ["bytwx-doctor"], False),
                     ("Mở BytwX Security", ["bytwx-security"], False),
                     ("Tạo snapshot Timeshift", "timeshift", False),
                     ("Dự án BytwX trên GitHub", "repo", False)])
+
+        # 6) Phím tắt & mẹo nhanh
+        self._card(content, "6 · Phím tắt & mẹo nhanh",
+                   "Dùng máy nhanh hơn kiểu Windows 11: tìm kiếm Spotlight (Alt+Space), OCR lấy chữ từ màn hình, "
+                   "lịch sử clipboard, ánh sáng đêm, chia sẻ Wi-Fi bằng QR.",
+                   [("Xem tất cả phím tắt", ["bytwx-shortcuts"], False),
+                    ("Spotlight (Alt+Space)", ["bytwx-spotlight"], False),
+                    ("OCR chữ từ màn hình", ["bytwx-ocr"], False),
+                    ("Lịch sử clipboard (Super+V)", ["bytwx-clipboard"], False),
+                    ("Ánh sáng đêm", ["bytwx-nightlight", "on"], False),
+                    ("Chia sẻ Wi-Fi (QR)", ["bytwx-wifi-qr"], False),
+                    ("Sao lưu cấu hình", ["bytwx-profile"], False)])
 
         content.pack_start(self.status, False, False, 0)
 
@@ -167,7 +182,7 @@ class WelcomeApp(Gtk.Window):
         self.chk_autostart.set_active(not os.path.exists(NORUN_FLAG))
         self.chk_autostart.connect("toggled", self._on_autostart_toggled)
         footer.pack_start(self.chk_autostart, False, False, 0)
-        hint = Gtk.Label(xalign=0, label="Kiến thức nhanh: Super+Space mở menu BytwX · Super+E mở file · Super+Shift+S chụp màn hình · Super+L khóa máy")
+        hint = Gtk.Label(xalign=0, label="Phím tắt: Super+Space menu BytwX · Alt+Space Spotlight · Super+V clipboard · Super+Shift+O OCR · Super+Mũi tên chia cửa sổ · Super+/ xem tất cả phím tắt")
         hint.get_style_context().add_class("card-desc")
         hint.set_line_wrap(True)
         footer.pack_start(hint, True, True, 8)
@@ -181,6 +196,12 @@ class WelcomeApp(Gtk.Window):
 
     # ---------- tiện ích ----------
     def _apply_css(self):
+        try:
+            theme = Gtk.Settings.get_default().get_property("gtk-theme-name") or ""
+            if "light" in theme.lower():
+                return  # Fluent-Light tự lo — không nạp CSS tối
+        except Exception:
+            pass
         try:
             prov = Gtk.CssProvider()
             prov.load_from_data(CSS)

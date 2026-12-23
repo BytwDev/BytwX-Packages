@@ -1,4 +1,10 @@
-bytwx-center (0.3+bytwx1) adrien; urgency=medium
+bytwx-center (0.4+bytwx1) bytwx; urgency=medium
+
+  * them tab Tien ich (DNS 1 cham, QR Wi-Fi, rieng tu, Boost, Tap trung, Spotlight, OCR, phan tich o); nut Khôi phuc/Sua loi goi 1 cham (dpkg --configure -a + apt -f + lock an toan); preset hieu ung xoay vong light->smooth->blur
+
+ -- Bytw <duonghoangkkirru138dz@gmail.com>  Tue, 23 Dec 2026 19:35:00 +0700
+
+bytwx-center (0.4+bytwx1) adrien; urgency=medium
 
   * BytwX 0.2: thêm tab "Gói việc làm" — 3 gói cài một chạm (Dev, Đồ họa & Ảnh,
     Sáng tạo & Văn phòng) qua bytwx-bundles (APT + Flatpak/Flathub), ISO vẫn gọn

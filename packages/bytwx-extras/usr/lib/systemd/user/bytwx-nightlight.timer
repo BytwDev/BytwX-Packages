@@ -1,0 +1,11 @@
+[Unit]
+Description=BytwX Night Light — kiểm tra mỗi 10 phút
+
+[Timer]
+OnStartupSec=45s
+OnUnitActiveSec=10min
+Persistent=true
+Unit=bytwx-nightlight.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Chế độ Tập trung (25 phút)
+Comment=Tắt thông báo trong 25 phút rồi tự bật lại
+Exec=bytwx-focus on 25
+Icon=appointment-soon
+Terminal=false
+NoDisplay=true
+Categories=Utility;

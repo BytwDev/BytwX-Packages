@@ -1,0 +1,246 @@
+#!/usr/bin/env python3
+# language: Python 3 (PyGObject GTK3) · file: BytwX-Tools/bytwx-extras/bin/bytwx-privacy
+# BytwX Privacy — công tắc nhanh Micro / Camera / Bluetooth (CLI + GUI GTK3).
+#   bytwx-privacy status                  : xem trạng thái 3 công tắc
+#   bytwx-privacy mic|camera|bluetooth on|off|toggle
+#   bytwx-privacy                         : mở cửa sổ công tắc
+# - Micro   : mute/unmute nguồn ghi mặc định (pactl — không cần root)
+# - Camera  : modprobe -r uvcvideo (tắt) / modprobe uvcvideo (bật) qua pkexec
+# - Bluetooth: rfkill block/unblock bluetooth qua pkexec
+import os
+import re
+import shutil
+import subprocess
+import sys
+import threading
+
+gi = None
+Gtk = None
+Gdk = None
+GLib = None
+try:
+    import gi
+    gi.require_version("Gtk", "3.0")
+    from gi.repository import Gdk, GLib, Gtk
+except Exception:  # noqa: BLE001
+    Gtk = None
+
+
+def notify(msg: str) -> None:
+    print(f"[bytwx-privacy] {msg}")
+    try:
+        subprocess.Popen(["notify-send", "-a", "BytwX", "-i", "bytwx-logo",
+                          "BytwX Quyền riêng tư", msg], stdout=subprocess.DEVNULL)
+    except Exception:
+        pass
+
+
+def pkexec_run(script: str) -> tuple[int, str]:
+    try:
+        p = subprocess.run(["pkexec", "bash", "-c", script],
+                           capture_output=True, text=True, timeout=30)
+        return p.returncode, (p.stdout + p.stderr).strip()
+    except FileNotFoundError:
+        return 127, "Không tìm thấy pkexec"
+    except Exception as exc:
+        return 1, str(exc)
+
+
+def mic_muted() -> bool | None:
+    if not shutil.which("pactl"):
+        return None
+    try:
+        out = subprocess.run(["pactl", "get-source-mute", "@DEFAULT_SOURCE@"],
+                             capture_output=True, text=True, timeout=5).stdout
+        return "yes" in out
+    except Exception:
+        return None
+
+
+def mic_set(mute: bool) -> bool:
+    if not shutil.which("pactl"):
+        notify("Chưa có pactl (PulseAudio/PipeWire) — không đổi được micro.")
+        return False
+    try:
+        p = subprocess.run(["pactl", "set-source-mute", "@DEFAULT_SOURCE@",
+                            "1" if mute else "0"], capture_output=True, timeout=5)
+        return p.returncode == 0
+    except Exception:
+        return False
+
+
+def camera_on() -> bool:
+    p = subprocess.run(["bash", "-c", "lsmod | grep -q '^uvcvideo '"],
+                       capture_output=True)
+    return p.returncode == 0
+
+
+def camera_has_dev() -> bool:
+    import glob
+    return bool(glob.glob("/dev/video*"))
+
+
+def camera_set(on: bool) -> bool:
+    if not camera_has_dev():
+        notify("Không có camera nào (thiếu /dev/video*).")
+        return False
+    script = "modprobe -r uvcvideo" if not on else "modprobe uvcvideo"
+    rc, _ = pkexec_run(script)
+    if rc != 0:
+        notify("Không đổi được camera (cần quyền quản trị).")
+        return False
+    return True
+
+
+def bluetooth_on() -> bool | None:
+    if not shutil.which("rfkill"):
+        return None
+    p = subprocess.run(["rfkill", "list", "bluetooth"], capture_output=True, text=True)
+    if p.returncode != 0 or "No devices" in (p.stdout + p.stderr):
+        return None
+    return "Soft blocked: yes" not in p.stdout and "Hard blocked: yes" not in p.stdout
+
+
+def bluetooth_set(on: bool) -> bool:
+    if not shutil.which("rfkill"):
+        notify("Chưa có rfkill — cài: sudo apt install rfkill")
+        return False
+    rc, _ = pkexec_run(f"rfkill {'unblock' if on else 'block'} bluetooth")
+    if rc != 0:
+        notify("Không đổi được Bluetooth (cần quyền quản trị).")
+        return False
+    return True
+
+
+def status_text() -> str:
+    def fmt(v, on_label, off_label, unknown):
+        if v is None:
+            return unknown
+        return on_label if v else off_label
+    return "\n".join([
+        f"Micro     : {fmt(mic_muted(), 'BẬT (đang thu âm)', 'TẮT (muted)', 'Chưa có pactl')}",
+        f"Camera    : {fmt(camera_on() if camera_has_dev() else None, 'BẬT', 'TẮT', 'Không có camera')}",
+        f"Bluetooth : {fmt(bluetooth_on(), 'BẬT', 'TẮT', 'Không có/đang tắt')}",
+    ])
+
+
+def apply(kind: str, want_on: bool) -> bool:
+    if kind == "mic":
+        # mic "on" = cho phép thu âm (unmute)
+        return mic_set(not want_on)
+    if kind == "camera":
+        return camera_set(want_on)
+    if kind == "bluetooth":
+        return bluetooth_set(want_on)
+    return False
+
+
+def cli(argv: list[str]) -> int:
+    if not argv or argv[0] in ("-h", "--help", "help"):
+        print(__doc__)
+        return 0
+    if argv[0] == "status":
+        print(status_text())
+        return 0
+    if argv[0] in ("mic", "camera", "bluetooth"):
+        want = argv[1] if len(argv) > 1 else "toggle"
+        cur = {"mic": mic_muted, "camera": camera_on, "bluetooth": bluetooth_on}[argv[0]]()
+        if cur is None:
+            notify("Không có thiết bị/công cụ cho " + argv[0])
+            return 1
+        on = (not cur) if want == "toggle" else (want == "on")
+        ok = apply(argv[0], on)
+        print("OK" if ok else "THẤT BẠI")
+        return 0 if ok else 1
+    notify("Tham số không rõ: " + " ".join(argv))
+    return 2
+
+
+def gui() -> int:
+    win = Gtk.Window(title="BytwX — Quyền riêng tư")
+    win.set_default_size(560, 320)
+    win.set_border_width(14)
+
+    light = False
+    try:
+        theme = Gtk.Settings.get_default().get_property("gtk-theme-name") or ""
+        light = "light" in theme.lower()
+    except Exception:
+        pass
+    if not light:
+        css = Gtk.CssProvider()
+        css.load_from_data(b"""
+        window { background-color: #17181c; color: #e6e6e6; }
+        label { color: #e6e6e6; }
+        switch { }
+        """)
+        Gtk.StyleContext.add_provider_for_screen(
+            Gdk.Screen.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_USER)
+
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+    win.add(box)
+    head = Gtk.Label(xalign=0)
+    head.set_markup("<b><big>Công tắc quyền riêng tư</big></b>\n"
+                    "<small>Tắt nhanh khi cần riêng tư — trạng thái không lưu lại sau khi khởi động lại "
+                    "(camera/micro) hoặc tùy thiết bị (Bluetooth).</small>")
+    box.pack_start(head, False, False, 0)
+
+    rows = [
+        ("mic", "🎤 Micro",
+         "Tắt = mute micro mặc định (mọi app không thu được âm thanh)"),
+        ("camera", "📷 Camera",
+         "Tắt = gỡ driver camera tạm thời; bật lại khi cần (hỏi quyền quản trị)"),
+        ("bluetooth", "📶 Bluetooth",
+         "Tắt = rfkill chặn Bluetooth (tiết kiệm pin, không dò thiết bị)"),
+    ]
+
+    def refresh():
+        vals = {"mic": None if mic_muted() is None else not mic_muted(),
+                "camera": camera_on() if camera_has_dev() else None,
+                "bluetooth": bluetooth_on()}
+        for kind, sw in switches.items():
+            sw.set_state(vals.get(kind) is True)
+            sw.set_sensitive(vals.get(kind) is not None)
+
+    def on_switch(sw, state, kind):
+        sw.set_sensitive(False)
+
+        def worker():
+            ok = apply(kind, state)
+            GLib.idle_add(sw.set_sensitive, True)
+            if not ok:
+                GLib.idle_add(refresh)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    switches: dict[str, Gtk.Switch] = {}
+    for kind, name, desc in rows:
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        lab = Gtk.Label(xalign=0)
+        lab.set_markup(f"<b>{name}</b>\n<small>{desc}</small>")
+        row.pack_start(lab, True, True, 0)
+        sw = Gtk.Switch()
+        sw.set_valign(Gtk.Align.CENTER)
+        sw.connect("state-set", on_switch, kind)
+        row.pack_start(sw, False, False, 0)
+        box.pack_start(row, False, False, 0)
+        switches[kind] = sw
+
+    btn_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+    btn_refresh = Gtk.Button(label="Làm mới")
+    btn_refresh.connect("clicked", lambda _b: refresh())
+    btn_row.pack_start(btn_refresh, False, False, 0)
+    box.pack_start(btn_row, False, False, 0)
+
+    win.connect("destroy", Gtk.main_quit)
+    refresh()
+    win.show_all()
+    Gtk.main()
+    return 0
+
+
+if __name__ == "__main__":
+    argv = sys.argv[1:]
+    if not argv and Gtk is not None:
+        sys.exit(gui())
+    sys.exit(cli(argv))

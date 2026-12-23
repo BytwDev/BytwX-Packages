@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+# language: bash · file: BytwX-Tools/bytwx-extras/bin/bytwx-ocr
+# BytwX OCR — kéo chuột chọn vùng màn hình, lấy chữ (tiếng Việt/Anh) đưa vào clipboard.
+# Cách dùng:  bytwx-ocr            (chọn vùng màn hình)
+#             bytwx-ocr <file.jpg> (OCR sẵn 1 file ảnh)
+set -uo pipefail
+
+CACHE_DIR="$HOME/.cache/bytwx-ocr"
+
+notify() {
+  if command -v notify-send >/dev/null 2>&1; then
+    notify-send -a "BytwX" -i bytwx-logo "BytwX OCR" "$1" 2>/dev/null
+  else
+    echo "[bytwx-ocr] $1" >&2
+  fi
+}
+
+lang_args() {
+  local langs
+  langs="$(tesseract --list-langs 2>/dev/null | tail -n +2 || true)"
+  case "$langs" in
+    *vie*) echo "-l vie+eng" ;;
+    *) echo "-l eng" ;;
+  esac
+}
+
+copy_clipboard() {
+  if command -v xclip >/dev/null 2>&1; then
+    xclip -selection clipboard <<< "$1"
+  elif command -v xsel >/dev/null 2>&1; then
+    xsel -b <<< "$1"
+  elif command -v wl-copy >/dev/null 2>&1; then
+    wl-copy <<< "$1"
+  else
+    return 1
+  fi
+}
+
+ocr_file() {
+  local img="$1"
+  tesseract "$img" stdout $(lang_args) --psm 6 2>/dev/null
+}
+
+mkdir -p "$CACHE_DIR"
+
+if ! command -v tesseract >/dev/null 2>&1; then
+  notify "Chưa có Tesseract OCR — cài bằng: sudo apt install tesseract-ocr tesseract-ocr-vie tesseract-ocr-eng"
+  exit 1
+fi
+
+IMG=""
+if [ -n "${1:-}" ] && [ -f "$1" ]; then
+  IMG="$1"
+else
+  # Chụp vùng màn hình: ưu tiên xfce4-screenshooter (có sẵn trong XFCE)
+  TMPD="$(mktemp -d /tmp/bytwx-ocr-XXXXXX)"
+  if command -v xfce4-screenshooter >/dev/null 2>&1; then
+    xfce4-screenshooter -r -s "$TMPD" >/dev/null 2>&1 || true
+    IMG="$(find "$TMPD" -maxdepth 1 -type f \( -iname '*.png' -o -iname '*.jpg' \) -print -quit 2>/dev/null || true)"
+  elif command -v maim >/dev/null 2>&1; then
+    IMG="$TMPD/shot.png"
+    maim -s -u "$IMG" >/dev/null 2>&1 || IMG=""
+  elif command -v scrot >/dev/null 2>&1; then
+    scrot -s -o "$TMPD/shot.png" >/dev/null 2>&1 && IMG="$TMPD/shot.png"
+  elif command -v import >/dev/null 2>&1; then
+    IMG="$TMPD/shot.png"
+    import "$IMG" >/dev/null 2>&1 || IMG=""
+  fi
+  if [ -z "$IMG" ] || [ ! -f "$IMG" ]; then
+    # Người dùng bấm Esc hoặc không có công cụ chụp — thoát im lặng nếu có screenshooter
+    command -v xfce4-screenshooter >/dev/null 2>&1 || \
+      notify "Không có công cụ chụp màn hình. Cài: sudo apt install xfce4-screenshooter"
+    rm -rf "$TMPD"
+    exit 0
+  fi
+fi
+
+TEXT="$(ocr_file "$IMG")"
+# Gom dòng trống thừa nhưng giữ xuống dòng hợp lý
+TEXT="$(printf '%s\n' "$TEXT" | sed '/^[[:space:]]*$/d')"
+if [ -z "$TEXT" ]; then
+  notify "Không tìm thấy chữ trong vùng đã chọn."
+  [ -n "${TMPD:-}" ] && rm -rf "$TMPD"
+  exit 0
+fi
+
+STAMP="$(date +%Y%m%d-%H%M%S)"
+printf '%s\n' "$TEXT" > "$CACHE_DIR/ocr-$STAMP.txt"
+printf '%s\n' "$TEXT" > "$CACHE_DIR/ocr-latest.txt"
+# Chỉ giữ 20 bản mới nhất
+ls -1t "$CACHE_DIR"/ocr-*.txt 2>/dev/null | tail -n +21 | xargs -r rm -f
+
+if copy_clipboard "$TEXT"; then
+  N=$(printf '%s' "$TEXT" | wc -c)
+  notify "Đã copy $N ký tự vào clipboard (bản lưu: ~/.cache/bytwx-ocr/ocr-$STAMP.txt)"
+else
+  notify "Đã lưu chữ vào ~/.cache/bytwx-ocr/ocr-$STAMP.txt (thiếu xclip — cài: sudo apt install xclip)"
+fi
+[ -n "${TMPD:-}" ] && rm -rf "$TMPD"
+exit 0

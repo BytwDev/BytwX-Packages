@@ -1,0 +1,13 @@
+Source: bytwx-profile
+Section: utils
+Priority: optional
+Maintainer: Bytw <duonghoangkkirru138dz@gmail.com>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.6.2
+
+Package: bytwx-profile
+Architecture: all
+Depends: python3, python3-gi, gir1.2-gtk-3.0, tar, gzip
+Recommends: bytwx-center, pkexec | policykit-1
+Description: BytwX Profile — sao lưu & khôi phục cấu hình cá nhân
+ Xuất toàn bộ giao diện, phím tắt, bố cục taskbar, starship, Thunar, fcitx5, bytwx* và danh sách app đã cài (apt-mark showmanual + Flatpak) ra một file .tar.gz có manifest SHA256; khôi phục chống tar-slip, backup đích cũ trước khi ghi đè, liệt kê app còn thiếu và tạo script cài lại. Không lưu .cache/.ssh/secret.

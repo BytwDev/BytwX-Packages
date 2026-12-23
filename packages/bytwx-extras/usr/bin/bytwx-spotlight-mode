@@ -1,0 +1,266 @@
+#!/usr/bin/env python3
+# language: Python 3 · file: BytwX-Tools/bytwx-extras/bin/bytwx-spotlight-mode
+# BytwX Spotlight — script-mode cho rofi: máy tính + app + cửa sổ + lệnh + tệp.
+# rofi gọi: không tham số (hoặc 1 query) => in danh sách dòng;
+#           ROFI_RETV=1 + $1 = dòng đã chọn => thực thi hành động.
+# Định dạng dòng: "<nhãn hiển thị>\t<loại>:<tải>" (tab phân tách; khi chọn, phần sau tab được chạy).
+import ast
+import glob
+import math
+import os
+import re
+import shlex
+import subprocess
+import sys
+import unicodedata
+from pathlib import Path
+
+MAX_RESULTS = 25
+HOME = os.path.expanduser("~")
+
+
+def strip_accents(s: str) -> str:
+    return "".join(c for c in unicodedata.normalize("NFD", s)
+                   if unicodedata.category(c) != "Mn")
+
+
+def notify(msg: str) -> None:
+    try:
+        subprocess.Popen(["notify-send", "-a", "BytwX", "-i", "bytwx-logo", "BytwX Spotlight", msg],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except Exception:
+        pass
+
+
+def safe_calc(expr: str) -> str | None:
+    """Tính biểu thức số học an toàn (chỉ số, +-*/%^()., khoảng trắng) bằng ast."""
+    expr = expr.replace("^", "**").replace(",", ".")
+    if not re.fullmatch(r"[\d\s+\-*/%().]+", expr):
+        return None
+    try:
+        tree = ast.parse(expr, mode="eval")
+
+        def ev(node):
+            if isinstance(node, ast.Expression):
+                return ev(node.body)
+            if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
+                return node.value
+            if isinstance(node, ast.BinOp):
+                l, r = ev(node.left), ev(node.right)
+                op = type(node.op)
+                if op is ast.Add: return l + r
+                if op is ast.Sub: return l - r
+                if op is ast.Mult: return l * r
+                if op is ast.Div: return l / r
+                if op is ast.Mod: return l % r
+                if op is ast.Pow:
+                    if abs(r) > 64 or abs(l) ** min(abs(r), 64) > 1e15:
+                        raise ValueError("quá lớn")
+                    return l ** r
+                if op is ast.FloorDiv: return l // r
+                raise ValueError("phép tính lạ")
+            if isinstance(node, ast.UnaryOp):
+                v = ev(node.operand)
+                if isinstance(node.op, ast.USub): return -v
+                if isinstance(node.op, ast.UAdd): return v
+                raise ValueError("phép tính lạ")
+            raise ValueError("chỉ hỗ trợ phép tính số học")
+
+        val = ev(tree)
+        if isinstance(val, float) and val.is_integer():
+            return str(int(val))
+        return str(round(val, 10))
+    except Exception:
+        return None
+
+
+def desktop_apps() -> list[dict]:
+    apps = {}
+    for base in ("/usr/share/applications",
+                 os.path.join(HOME, ".local/share/applications")):
+        for path in glob.glob(os.path.join(base, "*.desktop")):
+            try:
+                name = exec_ = icon = ""
+                nodisplay = False
+                with open(path, encoding="utf-8", errors="replace") as fh:
+                    for line in fh:
+                        line = line.strip()
+                        if line.startswith("Name=") and not name:
+                            name = line[5:]
+                        elif line.startswith("Exec=") and not exec_:
+                            exec_ = line[5:]
+                        elif line.startswith("Icon=") and not icon:
+                            icon = line[5:]
+                        elif line == "NoDisplay=true":
+                            nodisplay = True
+                        elif line == "[Desktop Action]" or line.startswith("[Desktop Action"):
+                            break
+            except OSError:
+                continue
+            if nodisplay or not name or not exec_:
+                continue
+            apps[name.lower()] = {"name": name, "exec": exec_, "icon": icon or "application-x-executable"}
+    return sorted(apps.values(), key=lambda a: strip_accents(a["name"]).lower())
+
+
+def open_windows() -> list[dict]:
+    wins = []
+    try:
+        out = subprocess.run(["wmctrl", "-l"], capture_output=True, text=True, timeout=4).stdout
+        for line in out.splitlines():
+            parts = line.split(None, 3)
+            if len(parts) == 4:
+                wins.append({"id": parts[0], "title": parts[3]})
+    except Exception:
+        pass
+    return wins
+
+
+def find_files(q: str) -> list[str]:
+    results: list[str] = []
+    # 1) locate/plocate nếu có (nhanh, toàn hệ thống)
+    for tool in ("locate", "plocate"):
+        if shutil_which(tool):
+            try:
+                out = subprocess.run([tool, "-i", "-l", "12", "--", q],
+                                     capture_output=True, text=True, timeout=4).stdout
+                results = [l for l in out.splitlines() if l.startswith(HOME)][:12]
+            except Exception:
+                results = []
+            break
+    # 2) fallback find trong HOME (bỏ thư mục ẩn/nặng)
+    if not results:
+        skip = {".cache", ".local", ".config", "node_modules", "snap", ".snap",
+                ".steam", ".mozilla", ".vscode", ".git", "__pycache__", "venv"}
+        try:
+            p = subprocess.run(["find", HOME, "-maxdepth", "4", "-iname", f"*{q}*"],
+                               capture_output=True, text=True, timeout=2)
+            for l in p.stdout.splitlines():
+                if not l:
+                    continue
+                if any(f"/{s}/" in l or l.endswith(f"/{s}") for s in skip):
+                    continue
+                results.append(l)
+                if len(results) >= 12:
+                    break
+        except Exception:
+            pass
+    return results
+
+
+def shutil_which(cmd: str) -> str | None:
+    for d in os.environ.get("PATH", "").split(os.pathsep):
+        p = os.path.join(d, cmd)
+        if os.path.isfile(p) and os.access(p, os.X_OK):
+            return p
+    return None
+
+
+def copy_clipboard(text: str) -> None:
+    for cmd in (["xclip", "-selection", "clipboard"], ["xsel", "-b"], ["wl-copy"]):
+        exe = shutil_which(cmd[0])
+        if exe:
+            try:
+                subprocess.run([exe] + cmd[1:], input=text.encode(), timeout=5)
+                return
+            except Exception:
+                continue
+    notify("Chưa có xclip/xsel — cài: sudo apt install xclip")
+
+
+def run_action(line: str) -> int:
+    """Thực thi dòng được chọn: '<loại>:<payload>' (phần sau tab đầu tiên)."""
+    payload = line.split("\t", 1)[1] if "\t" in line else line
+    kind, _, data = payload.partition(":")
+    data = data.strip()
+    try:
+        if kind == "calc":
+            copy_clipboard(data)
+            notify(f"Đã copy kết quả: {data}")
+        elif kind == "app":
+            name, _, exec_ = data.partition("|")
+            exec_ = re.sub(r"%[uUfFdDnNickvm]?", "", exec_).strip()
+            try:
+                subprocess.Popen(shlex.split(exec_), stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL, start_new_session=True)
+            except Exception as exc:
+                notify(f"Không mở được {name}: {exc}")
+        elif kind == "win":
+            wid = data.split("|", 1)[0]
+            if shutil_which("wmctrl"):
+                subprocess.Popen(["wmctrl", "-ia", wid])
+            elif shutil_which("xdotool"):
+                subprocess.Popen(["xdotool", "windowactivate", wid])
+        elif kind == "file":
+            subprocess.Popen(["xdg-open", data], stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, start_new_session=True)
+        elif kind == "cmd":
+            if shutil_which("xfce4-terminal"):
+                subprocess.Popen(["xfce4-terminal", f"--command=sh -c {shlex.quote(data)}; exec bash"],
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                 start_new_session=True)
+            else:
+                subprocess.Popen(["bash", "-c", data], stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL, start_new_session=True)
+    except Exception as exc:
+        notify(f"Lỗi: {exc}")
+    return 0
+
+
+def main(argv: list[str]) -> int:
+    # rofi script-mode: ROFI_RETV=1 => chọn; ROFI_RETV=0/2 => nhập/cập nhật
+    if os.environ.get("ROFI_RETV") == "1" and argv:
+        return run_action(argv[0])
+    query = strip_accents(argv[0].strip().lower()) if argv else ""
+
+    rows: list[tuple[str, str]] = []  # (hiển thị, payload)
+
+    # 1) Lệnh hệ thống: "> htop"
+    if query.startswith(">"):
+        cmd = argv[0].strip()[1:].strip()
+        if cmd:
+            rows.append((f"Chạy lệnh:  {cmd}", f"cmd:{cmd}"))
+    else:
+        # 2) Máy tính
+        if query and (re.search(r"\d", query) and re.fullmatch(r"[\d\s+\-*/%().^,]+", argv[0].strip())):
+            res = safe_calc(argv[0].strip())
+            if res is not None:
+                rows.append((f"=  {res}    (bấm Enter để copy)", f"calc:{res}"))
+
+        # 3) Ứng dụng
+        for app in desktop_apps():
+            name_n = strip_accents(app["name"]).lower()
+            if not query or query in name_n:
+                rows.append((f"{app['name']}  ·  Ứng dụng", f"app:{app['name']}|{app['exec']}"))
+                if len(rows) >= 12:
+                    break
+
+        # 4) Cửa sổ đang mở
+        if query:
+            for w in open_windows():
+                if query in strip_accents(w["title"]).lower():
+                    rows.append((f"{w['title']}  ·  Cửa sổ", f"win:{w['id']}|{w['title']}"))
+                    if len(rows) >= 18:
+                        break
+
+    # 5) Tệp
+    if query and len(query) >= 2 and not query.startswith(">"):
+        for f in find_files(argv[0].strip()):
+            rows.append((f"{os.path.basename(f)}  ·  {os.path.dirname(f).replace(HOME, '~')}",
+                         f"file:{f}"))
+
+    if not rows:
+        if query.startswith(">"):
+            print("Chạy lệnh…\tcmd:")
+        else:
+            print("Gõ phép tính (25*48), tên app, tệp, hoặc  > lệnh \tcmd:echo 'Gõ lệnh sau >'")
+    for text, payload in rows[:MAX_RESULTS]:
+        print(f"{text}\t{payload}")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except BrokenPipeError:
+        sys.exit(0)

@@ -1,0 +1,489 @@
+#!/usr/bin/env python3
+# language: Python 3 (PyGObject GTK3) · file: BytwX-Tools/bytwx-startup/bytwx-startup
+# BytwX Startup 1.0 — Quản lý khởi động thông minh:
+#   liệt kê app autostart (.desktop), systemd user services, systemd system services
+#   kèm nhãn mức độ (Nhẹ / Trung bình / Nặng) + RAM thật/ước tính — bật/tắt ngay.
+#   Tắt = ghi Hidden=true (autostart) hoặc systemctl --user disable / pkexec systemctl disable --now.
+#   Không đụng dịch vụ lõi hệ thống (đánh dấu "Không nên tắt", không cho switch).
+import os
+import re
+import shutil
+import subprocess
+import sys
+import threading
+from datetime import datetime
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gdk, GLib, Gtk
+
+VERSION = "1.0"
+CORE_SYSTEM_UNITS = {
+    "systemd-*", "dbus.service", "dbus-*", "networkmanager.service", "network-manager.service",
+    "wpa_supplicant.service", "lightdm.service", "lightdm-*", "polkit.service",
+    "polkit-*", "udisks2.service", "upower.service", "accounts-daemon.service",
+    "cron.service", "cronie.service", "rsyslog.service", "dbus.socket",
+    "getty@.service", "ssh.service", "sshd.service", "apparmor.service",
+    "ufw.service", "logind.service", "systemd-journald.service",
+    "systemd-logind.service", "systemd-udevd.service", " NetworkManager-wait-online.service",
+    "gdm.service", "sddm.service", "xdm.service", "kerneloops.service",
+    "packagekit.service", "swap*",
+}
+PROTECTED_HINT = ("systemd", "dbus", "network", "wpa_supplicant", "lightdm", "polkit",
+                  "udisks", "upower", "accounts-daemon", "getty", "apparmor", "ufw",
+                  "logind", "udevd", "journald", "ssh", "cron", "rsyslog", "pulse",
+                  "pipewire", "wireplumber", "gvfs", "xdg-desktop-portal", "xfce4-",
+                  "fcitx", "gnome-keyring", "bytwx-", "packagekit", "kerneloops")
+
+HEAVY_KEYWORDS = ("steam", "spotify", "chrome", "chromium", "firefox", "vivaldi", "brave",
+                  "virtualbox", "vbox", "teams", "zoom", "anydesk", "rustdesk",
+                  "docker", "containerd", "mysql", "mariadb", "postgresql", "apache2",
+                  "nginx", "clamav-freshclam", "memcached", "redis", "elasticsearch",
+                  "telegram-desktop", "discord", "slack", "code", "jetbrains",
+                  "flatpak", "snapd", "mintupdate", "update-notifier", "backintime",
+                  "syncthing", "nextcloud", "dropbox", "onedrive", "insync")
+MEDIUM_KEYWORDS = ("blueman", "bluetooth", "blueberry", "cups", "avahi", "modemmanager",
+                   "nm-applet", "xfce4-power-manager", "xfce4-clipman", "clipman",
+                   "power-profiles-daemon", "tuned", "thermald", "fstrim", "lvm2-monitor",
+                   "smartd", "smartmontools", "cups-browsed", "upower", "policykit",
+                   "unattended-upgrades", "apt-daily", "man-db", "e2scrub", "logrotate",
+                   "mintreport", "mintinstall-update", "firewall-applet", "redshift",
+                   "gammastep", "flameshot", "copyq", "bytwx", "update-notifier-download")
+LIGHT_KEYWORDS = ("nm-applet", "xfce4-power-manager", "clipman", "fcitx", "ibus",
+                  "blueman-applet", "xfsettingsd", "xfdesktop", "xfwm4", "xfce4-panel",
+                  "xfce4-session", "xapp-sn-watcher", "polkit-gnome", "xeyes",
+                  "starship", "xfce4-volumed", "xfce4-notifyd", "conky", "sticky",
+                  "numlockx", "flameshot", "autostart", "pulseaudio", "pipewire",
+                  "wireplumber", "gvfs", "portal")
+
+
+def run(args, timeout=10):
+    try:
+        p = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
+        return p.returncode, (p.stdout or ""), (p.stderr or "")
+    except Exception as exc:
+        return 1, "", str(exc)
+
+
+def sh(script, timeout=10):
+    rc, out, err = run(["bash", "-c", script], timeout)
+    return rc, out + err
+
+
+def level_of(kind: str, name: str, exec_or_desc: str = "") -> str:
+    text = f"{name} {exec_or_desc}".lower()
+    if any(k in text for k in HEAVY_KEYWORDS):
+        return "Nặng"
+    if any(k in text for k in MEDIUM_KEYWORDS):
+        return "Trung bình"
+    if any(k in text for k in LIGHT_KEYWORDS):
+        return "Nhẹ"
+    return "Nhẹ" if kind == "Ứng dụng" else "Trung bình"
+
+
+def ram_of_running(pattern: str) -> int | None:
+    """Cộng RSS (KiB) của các tiến trình khớp pattern (pgrep -f)."""
+    rc, out, _ = run(["pgrep", "-f", pattern], timeout=6)
+    if rc != 0:
+        return None
+    total = 0
+    found = False
+    for pid in out.split():
+        try:
+            with open(f"/proc/{pid}/status", encoding="utf-8", errors="replace") as fh:
+                for line in fh:
+                    if line.startswith("VmRSS:"):
+                        total += int(line.split()[1])
+                        found = True
+                        break
+        except OSError:
+            continue
+    return total if found else None
+
+
+EST_RAM = {"Nhẹ": 15, "Trung bình": 80, "Nặng": 250}
+
+
+def autostart_entries() -> list[dict]:
+    entries = []
+    user_dir = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config")),
+                            "autostart")
+    seen = set()
+    for base, origin in ((user_dir, "user"), ("/etc/xdg/autostart", "system")):
+        if not os.path.isdir(base):
+            continue
+        for fn in sorted(os.listdir(base)):
+            if not fn.endswith(".desktop"):
+                continue
+            key = fn
+            path = os.path.join(base, fn)
+            meta = {"file": fn, "path": path, "origin": origin, "enabled": True, "hidden": False}
+            try:
+                with open(path, encoding="utf-8", errors="replace") as fh:
+                    for line in fh:
+                        line = line.strip()
+                        if line.startswith("Name="):
+                            meta["name"] = line[5:]
+                        elif line.startswith("Exec="):
+                            meta["exec"] = re.sub(r"%[uUfFdDnNickvm]?", "", line[5:]).strip()
+                        elif line == "Hidden=true":
+                            meta["enabled"] = False
+                            meta["hidden"] = True
+                        elif line == "X-GNOME-Autostart-enabled=false":
+                            meta["enabled"] = False
+                        elif line == "NoDisplay=true" and origin == "system":
+                            meta["name"] = meta.get("name", fn)
+            except OSError:
+                continue
+            # entry user đè entry system cùng tên
+            if key in seen and origin == "system":
+                for e in entries:
+                    if e["file"] == fn and e["origin"] == "system":
+                        e["enabled"] = False
+                        e["shadowed"] = True
+                continue
+            seen.add(key)
+            meta.setdefault("name", fn[:-8])
+            meta.setdefault("exec", "")
+            meta["kind"] = "Ứng dụng"
+            entries.append(meta)
+    return entries
+
+
+def user_units() -> list[dict]:
+    rc, out, _ = run(["systemctl", "--user", "list-unit-files", "--type=service",
+                      "--state=enabled", "--no-legend", "--plain"], timeout=8)
+    units = []
+    for line in out.splitlines():
+        name = line.split()[0] if line.split() else None
+        if not name:
+            continue
+        units.append({"name": name, "kind": "Dịch vụ người dùng",
+                      "exec": "systemctl --user", "enabled": True,
+                      "protected": name.startswith(("pipewire", "wireplumber", "gvfs",
+                                                    "xdg-desktop-portal", "dbus"))})
+    return units
+
+
+def system_units() -> list[dict]:
+    rc, out, _ = run(["systemctl", "list-unit-files", "--type=service", "--state=enabled",
+                      "--no-legend", "--plain"], timeout=8)
+    units = []
+    for line in out.splitlines():
+        name = line.split()[0] if line.split() else None
+        if not name:
+            continue
+        base = name.replace("@.service", "@*")
+        protected = any(base.startswith(p.rstrip("*")) or base == p or
+                        (p.endswith("*") and base.startswith(p[:-1])) for p in CORE_SYSTEM_UNITS)
+        if any(base.startswith(x) for x in ("bytwx-", "quickscan")):
+            protected = False
+        units.append({"name": name, "kind": "Dịch vụ hệ thống", "exec": name,
+                      "enabled": True, "protected": protected})
+    return units
+
+
+def all_items() -> list[dict]:
+    items = []
+    for e in autostart_entries():
+        e["level"] = level_of("Ứng dụng", e.get("name", ""), e.get("exec", ""))
+        ram = ram_of_running(e.get("exec", "") or e.get("name", "?"))
+        if ram is not None:
+            e["ram_mb"] = ram / 1024
+            e["ram_est"] = False
+        else:
+            e["ram_mb"] = EST_RAM[e["level"]]
+            e["ram_est"] = True
+        items.append(e)
+    for u in user_units():
+        u["level"] = level_of("Dịch vụ người dùng", u["name"])
+        ram = ram_of_running(u["name"].replace(".service", ""))
+        u["ram_mb"] = (ram / 1024) if ram is not None else EST_RAM[u["level"]]
+        u["ram_est"] = ram is None
+        items.append(u)
+    for u in system_units():
+        u["level"] = level_of("Dịch vụ hệ thống", u["name"])
+        ram = ram_of_running(u["name"].replace(".service", ""))
+        u["ram_mb"] = (ram / 1024) if ram is not None else EST_RAM[u["level"]]
+        u["ram_est"] = ram is None
+        items.append(u)
+    return items
+
+
+class StartupApp(Gtk.Window):
+    def __init__(self):
+        super().__init__(title=f"BytwX Startup {VERSION} — Quản lý khởi động")
+        self.set_default_size(900, 620)
+        self.set_border_width(12)
+        apply_css(self)
+        self.items: list[dict] = []
+        self.busy = False
+
+        vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.add(vbox)
+
+        head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.lbl_total = Gtk.Label(xalign=0)
+        self.lbl_total.set_markup("Đang liệt kê…")
+        head.pack_start(self.lbl_total, True, True, 0)
+        self.combo = Gtk.ComboBoxText()
+        for t in ("Tất cả", "Nhẹ", "Trung bình", "Nặng", "Ứng dụng", "Dịch vụ người dùng", "Dịch vụ hệ thống"):
+            self.combo.append_text(t)
+        self.combo.set_active(0)
+        self.combo.connect("changed", lambda _c: self.populate())
+        self.combo.set_tooltip_text("Lọc theo mức độ / loại")
+        head.pack_start(self.combo, False, False, 0)
+        self.spinner = Gtk.Spinner()
+        head.pack_start(self.spinner, False, False, 0)
+        self.btn_refresh = Gtk.Button(label="Làm mới")
+        self.btn_refresh.connect("clicked", lambda _b: self.load())
+        head.pack_start(self.btn_refresh, False, False, 0)
+        vbox.pack_start(head, False, False, 0)
+
+        scroll = Gtk.ScrolledWindow()
+        scroll.set_vexpand(True)
+        self.list_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        scroll.add(self.list_box)
+        vbox.pack_start(scroll, True, True, 0)
+
+        self.lbl_state = Gtk.Label(xalign=0)
+        vbox.pack_start(self.lbl_state, False, False, 0)
+
+        self.connect("destroy", Gtk.main_quit)
+        self.show_all()
+        self.load()
+
+    def load(self):
+        if self.busy:
+            return
+        self.busy = True
+        self.spinner.start()
+        self.btn_refresh.set_sensitive(False)
+        self.lbl_state.set_text("Đang quét autostart + dịch vụ…")
+
+        def worker():
+            items = all_items()
+            GLib.idle_add(self._apply, items)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _apply(self, items):
+        self.items = items
+        total_ram = sum(i["ram_mb"] for i in items if i.get("enabled", True))
+        n = sum(1 for i in items if i.get("enabled", True))
+        self.lbl_total.set_markup(
+            f"<b>{n} mục đang tự chạy</b> — tổng RAM ước tính ~{total_ram:.0f} MB "
+            "(RAM thực nếu đang chạy, ~ nếu ước lượng)")
+        self.spinner.stop()
+        self.btn_refresh.set_sensitive(True)
+        self.busy = False
+        self.lbl_state.set_text(f"Quét xong lúc {datetime.now():%H:%M:%S}.")
+        self.populate()
+        return False
+
+    def populate(self):
+        flt = self.combo.get_active_text() or "Tất cả"
+        for c in self.list_box.get_children():
+            self.list_box.remove(c)
+        for i in self.items:
+            if flt != "Tất cả":
+                if flt in ("Nhẹ", "Trung bình", "Nặng") and i.get("level") != flt:
+                    continue
+                if flt.startswith("Dịch vụ") and i.get("kind") != flt:
+                    continue
+                if flt == "Ứng dụng" and i.get("kind") != "Ứng dụng":
+                    continue
+            self.list_box.pack_start(self._row(i), False, False, 0)
+        self.list_box.show_all()
+        if not self.list_box.get_children():
+            lbl = Gtk.Label(label="Không có mục nào khớp bộ lọc — chọn “Tất cả” để xem hết.")
+            self.list_box.pack_start(lbl, False, False, 0)
+            self.list_box.show_all()
+
+    def _row(self, item):
+        card = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        card.get_style_context().add_class("card")
+        # switch
+        sw = Gtk.Switch()
+        sw.set_valign(Gtk.Align.CENTER)
+        sw.set_state(bool(item.get("enabled", True)))
+        protected = bool(item.get("protected")) or item.get("shadowed")
+        sw.set_sensitive(not protected)
+        if protected:
+            sw.set_tooltip_text("Dịch vụ lõi hệ thống — không nên tắt từ đây.")
+        else:
+            sw.set_tooltip_text("Bật/tắt tự khởi động")
+            sw.connect("state-set", self.on_toggle, item)
+        card.pack_start(sw, False, False, 0)
+        # info
+        info = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        title = item.get("name") or item["file"] if item.get("kind") == "Ứng dụng" else item["name"]
+        desc = item.get("exec", "")
+        t = Gtk.Label(xalign=0)
+        t.set_markup(f"<b>{GLib.markup_escape_text(str(title))}</b>  <small>· {item['kind']}"
+                     f"{' · không nên tắt' if protected else ''}</small>")
+        d = Gtk.Label(xalign=0)
+        d.set_markup(f"<small>{GLib.markup_escape_text(desc[:90])}</small>")
+        info.pack_start(t, False, False, 0)
+        info.pack_start(d, False, False, 0)
+        card.pack_start(info, True, True, 0)
+        # level badge + RAM
+        lv = item.get("level", "?")
+        badge = Gtk.Label(label=lv)
+        badge.get_style_context().add_class({"Nhẹ": "ok", "Trung bình": "warn", "Nặng": "fail"}.get(lv, "na"))
+        badge.set_size_request(80, -1)
+        badge.set_xalign(1.0)
+        card.pack_start(badge, False, False, 0)
+        est = "~" if item.get("ram_est") else ""
+        ram = Gtk.Label(label=f"{est}{item['ram_mb']:.0f} MB")
+        ram.set_size_request(80, -1)
+        ram.set_xalign(1.0)
+        card.pack_start(ram, False, False, 0)
+        return card
+
+    def on_toggle(self, sw, state, item):
+        if self.busy:
+            return True
+        self.busy = True
+        kind = item.get("kind")
+        name = item.get("name", "")
+        cmds = []
+        if kind == "Ứng dụng":
+            user_dir = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config")),
+                                    "autostart")
+            path = os.path.join(user_dir, item["file"])
+            cmds.append([self._toggle_autostart, path, state])
+        elif kind == "Dịch vụ người dùng":
+            cmds.append([self._toggle_user_unit, name, state])
+        else:
+            cmds.append([self._toggle_system_unit, name, state, item.get("level")])
+
+        self.lbl_state.set_text(f"Đang {'bật' if state else 'tắt'} {name}…")
+
+        def worker():
+            for fn, *args in cmds:
+                try:
+                    fn(*args)
+                except Exception as exc:  # noqa: BLE001
+                    GLib.idle_add(self.lbl_state.set_text, f"Lỗi: {exc}")
+            GLib.idle_add(self._after_toggle, name)
+
+        threading.Thread(target=worker, daemon=True).start()
+        return False
+
+    @staticmethod
+    def _toggle_autostart(path, enable):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        lines = []
+        if os.path.exists(path):
+            with open(path, encoding="utf-8", errors="replace") as fh:
+                lines = [l for l in fh.read().splitlines()
+                         if not l.startswith("Hidden=") and
+                         not l.startswith("X-GNOME-Autostart-enabled=")]
+        if not lines:
+            # file gốc hệ thống: tạo bản user cùng tên [Desktop Entry] với Exec/Name gốc
+            src = os.path.join("/etc/xdg/autostart", os.path.basename(path))
+            name = exec_ = ""
+            if os.path.exists(src):
+                with open(src, encoding="utf-8", errors="replace") as fh:
+                    for line in fh:
+                        line = line.strip()
+                        if line.startswith("Name="):
+                            name = line[5:]
+                        elif line.startswith("Exec="):
+                            exec_ = line[5:]
+            lines = ["[Desktop Entry]", f"Name={name or os.path.basename(path)}",
+                     f"Exec={exec_}", "Type=Application"]
+        lines.append("Hidden=true" if not enable else "Hidden=false")
+        lines.append("X-GNOME-Autostart-enabled=" + ("true" if enable else "false"))
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write("\n".join(lines) + "\n")
+
+    @staticmethod
+    def _toggle_user_unit(name, enable):
+        flag = "--now" if enable else "--now"
+        verb = "enable" if enable else "disable"
+        subprocess.run(["systemctl", "--user", verb, flag, name],
+                       capture_output=True, timeout=30)
+
+    @staticmethod
+    def _toggle_system_unit(name, enable, level):
+        if level == "Nặng" and enable:
+            pass  # đã có xác nhận ở GUI? bật lại ít rủi ro; tắt Nặng hỏi xác nhận
+        verb = "enable --now" if enable else "disable --now"
+        subprocess.run(["pkexec", "systemctl", *verb.split(), name],
+                       capture_output=True, timeout=60)
+
+    def _after_toggle(self, name):
+        self.busy = False
+        self.load()
+        return False
+
+
+CSS = b"""
+window, box, label { background-color: #17181c; color: #e6e6e6; }
+.card { background-color: #1e2026; border: 1px solid #2f323a; border-radius: 10px; padding: 8px 10px; }
+button { background-image: none; background-color: #24262c; color: #e6e6e6;
+         border: 1px solid #3a3d46; border-radius: 6px; padding: 6px 14px; box-shadow: none; }
+button:hover { background-color: #2f323a; }
+button:disabled { color: #6b6e76; }
+.ok { color: #4cc38a; font-weight: bold; }
+.warn { color: #e5c07b; font-weight: bold; }
+.fail { color: #e06c75; font-weight: bold; }
+.na { color: #6b6e76; }
+"""
+
+
+def apply_css(_win):
+    try:
+        theme = Gtk.Settings.get_default().get_property("gtk-theme-name") or ""
+        if "light" in theme.lower():
+            return
+    except Exception:
+        pass
+    try:
+        provider = Gtk.CssProvider()
+        provider.load_from_data(CSS)
+        screen = Gdk.Screen.get_default()
+        if screen is not None:
+            Gtk.StyleContext.add_provider_for_screen(
+                screen, provider, Gtk.STYLE_PROVIDER_PRIORITY_USER)
+    except Exception:
+        pass
+
+
+def cli_list() -> int:
+    items = all_items()
+    total = sum(i["ram_mb"] for i in items if i.get("enabled", True))
+    print(f"{'BẬT':<4} {'MỨC':<11} {'RAM':>8}  LOẠI                  TÊN")
+    for i in items:
+        est = "~" if i.get("ram_est") else ""
+        on = "✔" if i.get("enabled", True) else "✘"
+        prot = " (không nên tắt)" if i.get("protected") else ""
+        print(f"{on:<4} {i.get('level','?'):<11} {est}{i['ram_mb']:>6.0f}MB  "
+              f"{i.get('kind','?'):<20} {i.get('name','?')}{prot}")
+    print(f"\nTổng RAM khởi động ước tính: ~{total:.0f} MB (bật/tắt bằng giao diện bytwx-startup)")
+    return 0
+
+
+def main() -> int:
+    argv = sys.argv[1:]
+    if "--list" in argv:
+        return cli_list()
+    if "--help" in argv or "-h" in argv:
+        print("BytwX Startup — quản lý app/dịch vụ tự khởi động kèm mức độ + RAM\n"
+              "  bytwx-startup          mở giao diện\n"
+              "  bytwx-startup --list   in danh dạng text")
+        return 0
+    try:
+        StartupApp()
+        Gtk.main()
+    except Exception as exc:  # noqa: BLE001
+        print(f"Không mở được BytwX Startup: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

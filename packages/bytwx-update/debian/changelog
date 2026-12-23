@@ -1,4 +1,10 @@
-bytwx-update (1.0+bytwx1) adrien; urgency=medium
+bytwx-update (1.1+bytwx1) bytwx; urgency=medium
+
+  * nhac tu dong tao moc BytwX Restore truoc update lon (qua 7 ngay chua co moc); banner kernel loi di kem nut Mo BytwX Restore; empty state cai Timeshift; bo qua CSS toi khi theme sang
+
+ -- Bytw <duonghoangkkirru138dz@gmail.com>  Tue, 23 Dec 2026 19:35:00 +0700
+
+bytwx-update (1.1+bytwx1) adrien; urgency=medium
 
   * Bản đầu tiên: BytwX Update — trung tâm cập nhật HỢP NHẤT
   * Nhóm BytwX: tải Release mới nhất của BytwDev/BytwX-Packages, BẮT BUỘC xác minh

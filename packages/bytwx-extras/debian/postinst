@@ -1,0 +1,20 @@
+#!/bin/sh
+# postinst của bytwx-extras
+set -e
+
+# Bật systemd USER timer toàn cục (mọi user, kể cả user mới): đèn báo + ánh sáng đêm
+if command -v systemctl >/dev/null 2>&1; then
+  systemctl --global enable bytwx-nightlight.timer >/dev/null 2>&1 || true
+  systemctl --global enable bytwx-notify-watch.timer >/dev/null 2>&1 || true
+fi
+# Dự phòng: symlink trực tiếp vào timers.target.wants nếu --global không chạy được (chroot)
+for t in bytwx-nightlight bytwx-notify-watch; do
+  if [ -f /usr/lib/systemd/user/"$t".timer ] && [ ! -e /etc/systemd/user/timers.target.wants/"$t".timer ]; then
+    mkdir -p /etc/systemd/user/timers.target.wants 2>/dev/null || true
+    ln -sf /usr/lib/systemd/user/"$t".timer /etc/systemd/user/timers.target.wants/"$t".timer 2>/dev/null || true
+  fi
+done
+
+#DEBHELPER#
+
+exit 0

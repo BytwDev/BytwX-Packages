@@ -1,0 +1,99 @@
+#!/usr/bin/env python3
+# language: Python 3 (PyGObject GTK3) · file: BytwX-Tools/bytwx-extras/bin/bytwx-shortcuts
+# BytwX Shortcuts — thẻ tra cứu phím tắt của BytwX (gán Super+/). Cũng chạy --cli để in văn bản.
+import sys
+
+SHORTCUTS = [
+    ("Super + Space", "Mở menu BytwX (Whisker) — kiểu nút Start"),
+    ("Super + E", "Mở quản lý tệp (Thunar)"),
+    ("Super + Shift + S", "Chụp vùng màn hình (Flameshot)"),
+    ("Super + Shift + O", "Lấy chữ từ màn hình (OCR) — copy vào clipboard"),
+    ("Super + V", "Lịch sử clipboard — chọn dán lại"),
+    ("Alt + Space", "Tìm kiếm nhanh Spotlight (app, tệp, tính toán, lệnh)"),
+    ("Super + Mũi tên", "Chia đôi / nửa trên / nửa dưới cửa sổ"),
+    ("Super + KP 1/3/7/9", "Ghim cửa sổ vào 4 góc màn hình"),
+    ("Super + L", "Khóa màn hình"),
+    ("Ctrl + Alt + T", "Mở terminal"),
+    ("Super + /", "Mở thẻ phím tắt này"),
+    ("Alt + Tab", "Chuyển cửa sổ"),
+    ("Alt + F4", "Đóng cửa sổ"),
+]
+
+
+def cli_text() -> str:
+    return "Phím tắt BytwX\n" + "\n".join(f"  {k:<22} {v}" for k, v in SHORTCUTS)
+
+
+def main() -> int:
+    if "--cli" in sys.argv[1:]:
+        print(cli_text())
+        return 0
+    try:
+        import gi
+        gi.require_version("Gtk", "3.0")
+        from gi.repository import Gdk, Gtk
+    except Exception as exc:  # noqa: BLE001
+        print(cli_text())
+        print(f"(không có giao diện đồ họa: {exc})", file=sys.stderr)
+        return 0
+
+    win = Gtk.Window(title="Phím tắt BytwX")
+    win.set_default_size(560, 560)
+    win.set_border_width(14)
+
+    light = False
+    try:
+        theme = Gtk.Settings.get_default().get_property("gtk-theme-name") or ""
+        light = "light" in theme.lower()
+    except Exception:
+        pass
+    if not light:
+        css = Gtk.CssProvider()
+        css.load_from_data(b"""
+        window { background-color: #17181c; color: #e6e6e6; }
+        label { color: #e6e6e6; }
+        .key { font-family: monospace; font-weight: bold; color: #8ab4ff; }
+        .desc { color: #c7cad1; }
+        header { font-size: 15pt; font-weight: bold; color: #ffffff; }
+        """)
+        Gtk.StyleContext.add_provider_for_screen(
+            Gdk.Screen.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_USER)
+
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+    win.add(box)
+    head = Gtk.Label(xalign=0)
+    head.get_style_context().add_class("header")
+    head.set_text("Phím tắt BytwX")
+    box.pack_start(head, False, False, 4)
+
+    scroll = Gtk.ScrolledWindow()
+    scroll.set_vexpand(True)
+    listbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+    scroll.add(listbox)
+    box.pack_start(scroll, True, True, 0)
+
+    for key, desc in SHORTCUTS:
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        k = Gtk.Label(xalign=0, label=key)
+        k.get_style_context().add_class("key")
+        k.set_size_request(200, -1)
+        d = Gtk.Label(xalign=0, label=desc)
+        d.get_style_context().add_class("desc")
+        d.set_line_wrap(True)
+        row.pack_start(k, False, False, 0)
+        row.pack_start(d, True, True, 0)
+        listbox.pack_start(row, False, False, 0)
+
+    hint = Gtk.Label(xalign=0)
+    hint.set_markup("<small>Xem/đổi phím tắt trong Settings → Keyboard &amp; Window Manager. "
+                    "Thiếu công cụ nào (OCR, clipboard, Spotlight) thì cài gói bytwx-extras tương ứng.</small>")
+    box.pack_start(hint, False, False, 4)
+
+    win.connect("destroy", Gtk.main_quit)
+    win.show_all()
+    Gtk.main()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

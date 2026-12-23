@@ -1,0 +1,12 @@
+Source: bytwx-startup
+Section: utils
+Priority: optional
+Maintainer: Bytw <duonghoangkkirru138dz@gmail.com>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.6.2
+
+Package: bytwx-startup
+Architecture: all
+Depends: python3, python3-gi, gir1.2-gtk-3.0, systemd, procps, pkexec | policykit-1
+Description: BytwX Startup — quản lý khởi động thông minh
+ Liệt kê mọi app autostart (.desktop), systemd user service và system service đang bật kèm nhãn mức độ (Nhẹ / Trung bình / Nặng) và RAM (đọc RSS thật từ /proc, dấu ~ nếu ước lượng), tổng RAM khởi động; bật/tắt ngay (Hidden=true cho autostart, systemctl --user cho user unit, pkexec cho unit hệ thống — dịch vụ lõi bị khóa). CLI: bytwx-startup --list.

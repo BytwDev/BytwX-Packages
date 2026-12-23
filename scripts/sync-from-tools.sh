@@ -97,6 +97,27 @@ for f in bytwx-quickscan.service bytwx-quickscan.timer bytwx-usb-scan@.service; 
 done
 sync_file "security/data/udev/99-bytwx-usb-scan.rules" "packages/bytwx-security/etc/udev/rules.d/99-bytwx-usb-scan.rules"
 
+# --- Các công cụ GUI mới (BytwX 0.2): doctor / restore / startup / profile / uninstaller ---
+for pkg in bytwx-doctor bytwx-restore bytwx-startup bytwx-profile bytwx-uninstaller; do
+  sync_file "$pkg/$pkg" "packages/$pkg/usr/bin/$pkg" 0755
+  sync_file "$pkg/data/$pkg.desktop" "packages/$pkg/usr/share/applications/$pkg.desktop"
+done
+
+# --- bytwx-extras: toàn bộ bin/ data/ systemd/ rofi/ (trừ README.md) ---
+[ -d "$TOOLS_DIR/bytwx-extras" ] || { echo "[sync][LỖI] Thiếu thư mục Tools/bytwx-extras" >&2; exit 2; }
+while IFS= read -r -d '' src_abs; do
+  rel="${src_abs#"$TOOLS_DIR/bytwx-extras/"}"
+  case "$rel" in
+    bin/*)        dst="packages/bytwx-extras/usr/bin/${rel#bin/}";        mode=0755 ;;
+    data/*)       dst="packages/bytwx-extras/usr/share/applications/${rel#data/}"; mode=0644 ;;
+    systemd/*)    dst="packages/bytwx-extras/usr/lib/systemd/user/${rel#systemd/}"; mode=0644 ;;
+    rofi/*)       dst="packages/bytwx-extras/usr/share/bytwx/rofi/${rel#rofi/}"; mode=0644 ;;
+    README.md)    continue ;;
+    *)            continue ;;
+  esac
+  sync_file "bytwx-extras/$rel" "$dst" "$mode"
+done < <(find "$TOOLS_DIR/bytwx-extras" -type f -print0 | sort -z)
+
 # --- mintwelcome: toàn bộ etc/ + usr/ (trừ README.md và .git) ---
 [ -d "$TOOLS_DIR/mintwelcome" ] || { echo "[sync][LỖI] Thiếu thư mục Tools/mintwelcome" >&2; exit 2; }
 while IFS= read -r -d '' src_abs; do

@@ -1,0 +1,13 @@
+Source: bytwx-doctor
+Section: utils
+Priority: optional
+Maintainer: Bytw <duonghoangkkirru138dz@gmail.com>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.6.2
+
+Package: bytwx-doctor
+Architecture: all
+Depends: python3, python3-gi, gir1.2-gtk-3.0, pkexec | policykit-1, apt, dpkg, iproute2, iputils-ping, systemd
+Recommends: clamav-freshclam, ufw, timeshift, earlyoom
+Description: BytwX Doctor — chẩn đoán & tự sửa 1 chạm
+ Kiểm tra nhanh 7 lỗi hay gặp (kẹt APT/DPKG, systemd unit lỗi, đầy ổ đĩa, mất DNS/mạng, lỗi âm thanh PipeWire/PulseAudio, sai quyền thư mục home, thiếu/cũ DB ClamAV) — mỗi lỗi có một nút Tự sửa chạy qua pkexec, có spinner và kiểm tra lại sau sửa. CLI: bytwx-doctor --check in tóm tắt trạng thái mà không sửa gì.

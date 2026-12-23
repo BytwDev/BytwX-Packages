@@ -1,4 +1,10 @@
-mintwelcome (2.6.4+bytwx2) adrien; urgency=medium
+mintwelcome (2.6.4+bytwx3) bytwx; urgency=medium
+
+  * the 6 Phim tat & meo nhanh + nut BytwX Restore / Doctor / Spotlight / OCR / clipboard / nightlight / QR Wi-Fi / Profile; preset hieu ung 3 muc
+
+ -- Bytw <duonghoangkkirru138dz@gmail.com>  Tue, 23 Dec 2026 19:35:00 +0700
+
+mintwelcome (2.6.4+bytwx3) adrien; urgency=medium
 
   * BytwX 0.2: giao diện mới "BytwX Welcome" — 5 thẻ (Thiết lập nhanh,
     Phần cứng & Driver, Giao diện & Hiệu ứng, Gói việc làm, Cập nhật & An toàn)

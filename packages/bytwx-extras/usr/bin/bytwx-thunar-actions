@@ -1,0 +1,218 @@
+#!/usr/bin/env bash
+# language: bash · file: BytwX-Tools/bytwx-extras/bin/bytwx-thunar-actions
+# BytwX — trình xử lý Custom Actions chuột phải Thunar (được uca.xml gọi):
+#   open-terminal <tệp|thư-mục>...   : mở terminal tại thư mục của lựa chọn
+#   scan <tệp|thư-mục>...            : quét virus bằng bytwx-security/ClamAV (chạy trong terminal)
+#   open-code <tệp|thư-mục>...       : mở bằng VS Code (code / codium / Flatpak)
+#   img-convert <png|jpg|webp> [--quality N] <ảnh>... : đổi định dạng ảnh, không đụng file gốc
+#   folder-size <tệp|thư-mục>...     : xem dung lượng
+#   copy-path <tệp|thư-mục>...       : copy đường dẫn tuyệt đối vào clipboard
+#   localsend <tệp>...               : gửi tệp qua Wi-Fi bằng LocalSend
+#   compress <zip|7z> <tệp|thư-mục>...: nén nhanh
+# Thiếu công cụ nền → thông báo thân thiện (notify-send) + hướng dẫn cài, không văng lỗi.
+set -uo pipefail
+
+notify() {
+  if command -v notify-send >/dev/null 2>&1; then
+    notify-send -a "BytwX" -i bytwx-logo "BytwX" "$1" 2>/dev/null
+  else
+    echo "[bytwx-thunar-actions] $1" >&2
+  fi
+}
+
+# Lấy danh sách đối số sau khi đã xử lý các cờ --xyz
+shift_flags() {
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --quality) shift 2 ;;
+      *) break ;;
+    esac
+  done
+  printf '%s\n' "$@"
+}
+
+has_display() { [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; }
+
+cmd="${1:-}"; shift || true
+case "$cmd" in
+  open-terminal)
+    # Thư mục của đối số đầu (nếu là tệp thì lấy thư mục cha)
+    d="$(realpath -e -- "$1" 2>/dev/null || echo "$HOME")"
+    [ -d "$d" ] || d="$(dirname "$d")"
+    if command -v xfce4-terminal >/dev/null 2>&1; then
+      nohup xfce4-terminal --working-directory="$d" >/dev/null 2>&1 &
+    else
+      notify "Chưa có xfce4-terminal."
+      exit 1
+    fi
+    ;;
+  scan)
+    [ $# -eq 0 ] && { notify "Chưa chọn tệp/thư mục nào."; exit 1; }
+    mkdir -p "$HOME/.cache/bytwx"
+    log="$HOME/.cache/bytwx/thunar-scan-$(date +%Y%m%d-%H%M%S).log"
+    if command -v bytwx-scan-cli >/dev/null 2>&1; then
+      SCANNER="bytwx-scan-cli"
+    elif command -v clamscan >/dev/null 2>&1; then
+      SCANNER="clamscan -r --"
+    else
+      notify "Chưa có ClamAV — cài bằng: sudo apt install clamav clamav-freshclam (hoặc mở BytwX Security)"
+      exit 1
+    fi
+    ARGS=""
+    for p in "$@"; do ARGS="$ARGS '$p'"; done
+    if has_display && command -v xfce4-terminal >/dev/null 2>&1; then
+      # Chạy trong terminal để thấy tiến trình, giữ cửa sổ cho tới khi bấm Enter
+      xfce4-terminal --title="BytwX Security — Quét virus" \
+        --command="bash -c '$SCANNER $ARGS 2>&1 | tee $log; echo; echo -n \"Xong — Enter để đóng: \"; read'" >/dev/null 2>&1 &
+    else
+      bash -c "$SCANNER $ARGS" > "$log" 2>&1 || true
+      if grep -qiE 'FOUND|INFECTED' "$log"; then
+        notify "⚠ Phát hiện tệp đáng ngờ — xem log: $log"
+      else
+        notify "Quét xong, sạch (log: $log)"
+      fi
+    fi
+    ;;
+  open-code)
+    CODE=""
+    for c in code codium; do
+      command -v "$c" >/dev/null 2>&1 && { CODE="$c"; break; }
+    done
+    [ -z "$CODE" ] && command -v flatpak >/dev/null 2>&1 \
+      && flatpak info com.visualstudio.code >/dev/null 2>&1 && CODE="flatpak run com.visualstudio.code"
+    [ -z "$CODE" ] && command -v flatpak >/dev/null 2>&1 \
+      && flatpak info com.vscodium.codium >/dev/null 2>&1 && CODE="flatpak run com.vscodium.codium"
+    if [ -z "$CODE" ]; then
+      notify "Chưa cài VS Code — cài từ BytwX Center → Gói việc làm (Dev)."
+      exit 1
+    fi
+    nohup $CODE "$@" >/dev/null 2>&1 &
+    ;;
+  img-convert)
+    fmt="jpg"; quality=85
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        png|jpg|webp) fmt="$1"; shift ;;
+        --quality) quality="$2"; shift 2 ;;
+        *) break ;;
+      esac
+    done
+    [ $# -eq 0 ] && { notify "Chưa chọn ảnh nào."; exit 1; }
+    TOOL=""
+    command -v magick >/dev/null 2>&1 && TOOL="magick"
+    [ -z "$TOOL" ] && command -v convert >/dev/null 2>&1 && TOOL="convert"
+    if [ -z "$TOOL" ]; then
+      notify "Chưa có ImageMagick — cài bằng: sudo apt install imagemagick"
+      exit 1
+    fi
+    ok=0; fail=0
+    for f in "$@"; do
+      [ -f "$f" ] || continue
+      base="${f%.*}"
+      out="$base.$fmt"
+      [ "$out" = "$f" ] && out="$base-converted.$fmt"
+      # Nén nhẹ: jpg/webp theo quality; png nén lại bằng -define
+      case "$fmt" in
+        jpg|jpeg) $TOOL "$f" -quality "$quality" "$out" >/dev/null 2>&1 || fail=$((fail+1)) ;;
+        webp)     $TOOL "$f" -quality "$quality" "$out" >/dev/null 2>&1 || fail=$((fail+1)) ;;
+        png)      $TOOL "$f" -define png:compression-level=9 "$out" >/dev/null 2>&1 || fail=$((fail+1)) ;;
+      esac
+      ok=$((ok+1))
+    done
+    [ "$fail" -gt 0 ] && notify "Đổi ảnh: $((ok-fail)) OK, $fail lỗi."
+    [ "$fail" -eq 0 ] && notify "Đã tạo $ok ảnh .$fmt cạnh file gốc (file gốc giữ nguyên)."
+    ;;
+  folder-size)
+    [ $# -eq 0 ] && { notify "Chưa chọn gì."; exit 1; }
+    out="$(du -sh -- "$@" 2>/dev/null)"
+    if [ -z "$out" ]; then
+      notify "Không đọc được dung lượng."
+      exit 1
+    fi
+    if has_display && command -v zenity >/dev/null 2>&1; then
+      zenity --info --title="BytwX — Dung lượng" --text="$out" >/dev/null 2>&1 || true
+    elif has_display && command -v yad >/dev/null 2>&1; then
+      yad --info --title="BytwX — Dung lượng" --text="$out" >/dev/null 2>&1 || true
+    else
+      echo "$out"
+      notify "$out"
+    fi
+    ;;
+  copy-path)
+    [ $# -eq 0 ] && { notify "Chưa chọn gì."; exit 1; }
+    paths=""
+    for p in "$@"; do paths="$paths$(realpath -e -- "$p" 2>/dev/null || echo "$p")"$'\n'; done
+    if command -v xclip >/dev/null 2>&1; then
+      xclip -selection clipboard <<< "$paths"
+    elif command -v xsel >/dev/null 2>&1; then
+      xsel -b <<< "$paths"
+    else
+      notify "Chưa có xclip — cài: sudo apt install xclip"
+      exit 1
+    fi
+    notify "Đã copy $(printf '%s' "$paths" | grep -c .) đường dẫn vào clipboard."
+    ;;
+  localsend)
+    [ $# -eq 0 ] && { notify "Chưa chọn tệp nào."; exit 1; }
+    APP=""
+    command -v localsend_app >/dev/null 2>&1 && APP="localsend_app"
+    [ -z "$APP" ] && command -v localsend >/dev/null 2>&1 && APP="localsend"
+    if [ -z "$APP" ] && command -v flatpak >/dev/null 2>&1 \
+       && flatpak info org.localsend.localsend_app >/dev/null 2>&1; then
+      APP="flatpak run org.localsend.localsend_app"
+    fi
+    if [ -z "$APP" ]; then
+      notify "Chưa cài LocalSend — cài từ Flathub: flatpak install flathub org.localsend.localsend_app"
+      exit 1
+    fi
+    paths=""
+    for p in "$@"; do paths="$paths '$p'"; done
+    # LocalSend một số bản nhận đối số tệp; không nhận thì copy vào clipboard + mở app
+    if nohup $APP $paths >/dev/null 2>&1 & then :; fi
+    sleep 1
+    pgrep -f "localsend" >/dev/null 2>&1 || {
+      if command -v xclip >/dev/null 2>&1; then xclip -selection clipboard <<< "$*"; fi
+      notify "Đã mở LocalSend — kéo các tệp vào để gửi (đường dẫn đã copy vào clipboard)."
+    }
+    ;;
+  compress)
+    fmt="${1:-zip}"; shift || true
+    [ $# -eq 0 ] && { notify "Chưa chọn tệp/thư mục nào."; exit 1; }
+    # Thư mục chung của các lựa chọn
+    first="$1"
+    base_dir="$(dirname "$(realpath -e -- "$first" 2>/dev/null || echo "$first")")"
+    if [ $# -eq 1 ]; then
+      base="$(basename "$(realpath -e -- "$first" 2>/dev/null || echo "$first")")"
+    else
+      base="archive-$(date +%Y%m%d-%H%M%S)"
+    fi
+    out="$base_dir/$base.$fmt"
+    n=1
+    while [ -e "$out" ]; do out="$base_dir/$base-$n.$fmt"; n=$((n+1)); done
+    case "$fmt" in
+      7z)
+        SEVENZ=""
+        command -v 7z >/dev/null 2>&1 && SEVENZ="7z"
+        [ -z "$SEVENZ" ] && command -v 7za >/dev/null 2>&1 && SEVENZ="7za"
+        if [ -z "$SEVENZ" ]; then
+          notify "Chưa có 7-Zip — cài: sudo apt install p7zip-full"
+          exit 1
+        fi
+        (cd "$base_dir" && $SEVENZ a "$out" -- "$@") >/dev/null 2>&1 || { notify "Nén 7z lỗi."; exit 1; }
+        ;;
+      zip|*)
+        fmt="zip"
+        if ! command -v zip >/dev/null 2>&1; then
+          notify "Chưa có zip — cài: sudo apt install zip"
+          exit 1
+        fi
+        (cd "$base_dir" && zip -r "$out" -- "$@") >/dev/null 2>&1 || { notify "Nén zip lỗi."; exit 1; }
+        ;;
+    esac
+    notify "Đã nén: $out"
+    ;;
+  -h|--help|help|*)
+    sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'
+    ;;
+esac
+exit 0

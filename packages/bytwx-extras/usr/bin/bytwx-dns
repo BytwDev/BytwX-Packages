@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+# language: bash · file: BytwX-Tools/bytwx-extras/bin/bytwx-dns
+# BytwX DNS — đổi DNS nhanh 1 chạm: default | cloudflare | quad9 | adguard | <ip ...>
+#   bytwx-dns status              : xem kết nối + DNS hiện tại
+#   bytwx-dns set cloudflare      : đổi DNS cho kết nối đang dùng (qua pkexec nmcli)
+#   bytwx-dns set default         : trả về DHCP tự động
+set -uo pipefail
+
+declare -A PRESETS=(
+  [default]=""
+  [cloudflare]="1.1.1.1 1.0.0.1"
+  [quad9]="9.9.9.9 149.112.112.112"
+  [adguard]="94.140.14.14 94.140.15.15"
+)
+
+notify() {
+  if command -v notify-send >/dev/null 2>&1; then
+    notify-send -a "BytwX" -i bytwx-logo "BytwX DNS" "$1" 2>/dev/null
+  else
+    echo "[bytwx-dns] $1" >&2
+  fi
+}
+
+active_connection() {
+  # Ưu tiên kết nối của thiết bị có default route (Wi-Fi/Ethernet đang dùng thật)
+  local dev
+  dev="$(ip -4 route show default 2>/dev/null | head -n1 | sed -n 's/.*dev \([^ ]*\).*/\1/p')"
+  if [ -n "$dev" ]; then
+    nmcli -t -f NAME,DEVICE connection show --active 2>/dev/null \
+      | awk -F: -v d="$dev" '$2==d {print $1; exit}'
+    return 0
+  fi
+  # Dự phòng: kết nối active đầu tiên loại ethernet/wifi
+  nmcli -t -f NAME,TYPE connection show --active 2>/dev/null \
+    | grep -E '802-11-wireless|802-3-ethernet' | head -n1 | cut -d: -f1
+}
+
+show_dns() {
+  local conn="$1"
+  echo "Kết nối : $conn"
+  local dns
+  dns="$(nmcli -g IP4.DNS connection show "$conn" 2>/dev/null | tr '|' ' ')"
+  [ -z "$dns" ] && dns="(tự động — DHCP)"
+  echo "DNS     : $dns"
+}
+
+if ! command -v nmcli >/dev/null 2>&1; then
+  notify "Cần NetworkManager (nmcli) để đổi DNS."
+  exit 1
+fi
+
+case "${1:-status}" in
+  status)
+    conn="$(active_connection)"
+    [ -z "$conn" ] && { echo "Không có kết nối mạng nào đang hoạt động."; exit 1; }
+    show_dns "$conn"
+    echo "Mẫu có sẵn: default | cloudflare (1.1.1.1) | quad9 (chặn web độc) | adguard (chặn quảng cáo)"
+    ;;
+  set)
+    key="${2:-}"
+    if [ -z "$key" ]; then
+      echo "Dùng: bytwx-dns set default|cloudflare|quad9|adguard|<ip1 ip2>"
+      exit 2
+    fi
+    case "$key" in
+      default|cloudflare|quad9|adguard) ips="${PRESETS[$key]}" ;;
+      *)
+        if ! [[ "$key" =~ ^[0-9a-fA-F.:[:space:]]+$ ]]; then
+          notify "Mẫu DNS không rõ: $key (default | cloudflare | quad9 | adguard | IP)"
+          exit 2
+        fi
+        ips="$key"
+        ;;
+    esac
+    conn="$(active_connection)"
+    [ -z "$conn" ] && { notify "Không tìm thấy kết nối mạng đang hoạt động."; exit 1; }
+    if [ "$key" = "default" ]; then
+      echo "Trả DNS về tự động (DHCP) cho '$conn'…"
+      pkexec nmcli connection modify "$conn" ipv4.dns "" ipv4.ignore-auto-dns no || { notify "Bạn đã hủy quyền hoặc lệnh lỗi."; exit 1; }
+    else
+      echo "Đổi DNS của '$conn' → $ips"
+      pkexec nmcli connection modify "$conn" ipv4.dns "$ips" ipv4.ignore-auto-dns yes || { notify "Bạn đã hủy quyền hoặc lệnh lỗi."; exit 1; }
+    fi
+    # Nạp lại kết nối (mất mạng ~2 giây)
+    pkexec nmcli connection up "$conn" >/dev/null 2>&1 || true
+    sleep 1
+    show_dns "$conn"
+    notify "Đã đổi DNS thành công."
+    ;;
+  -h|--help|help|*)
+    sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'
+    ;;
+esac

@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# language: bash · file: BytwX-Tools/bytwx-extras/bin/bytwx-spotlight
+# BytwX Spotlight — thanh tìm kiếm tối giữa màn hình (rofi, tông Fluent-Dark), gán Alt+Space.
+# Gõ để: tính toán nhanh (25*48), mở app, chuyển cửa sổ, tìm tệp, chạy lệnh (> ping 1.1.1.1).
+set -uo pipefail
+
+MODE=/usr/bin/bytwx-spotlight-mode
+THEME="${BYTWX_ROFI_THEME:-/usr/share/bytwx/rofi/bytwx-spotlight.rasi}"
+
+notify() {
+  if command -v notify-send >/dev/null 2>&1; then
+    notify-send -a "BytwX" -i bytwx-logo "BytwX Spotlight" "$1" 2>/dev/null
+  else
+    echo "[bytwx-spotlight] $1" >&2
+  fi
+}
+
+if ! command -v rofi >/dev/null 2>&1; then
+  notify "Chưa cài rofi — cài bằng: sudo apt install rofi (hoặc mở BytwX Center → Cài nhanh)"
+  exit 1
+fi
+[ -x "$MODE" ] || { notify "Thiếu /usr/bin/bytwx-spotlight-mode — cài lại gói bytwx-extras"; exit 1; }
+
+ARGS=(-show spotlight -modi "spotlight:$MODE" -matching fuzzy
+      -display-spotlight "Tìm kiếm" -no-lazy-grab)
+[ -f "$THEME" ] && ARGS+=(-theme "$THEME")
+
+exec rofi "${ARGS[@]}" "$@"

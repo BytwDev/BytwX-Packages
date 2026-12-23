@@ -7,7 +7,8 @@
 #   Tab Cách ly    : xem/xem lại vị trí gốc/khôi phục/xóa vĩnh viễn file đã cách ly
 #   Tab Tường lửa  : ufw trạng thái + bật/tắt (pkexec) + áp dụng tinh chỉnh sysctl bảo mật
 #   Tab AppArmor   : trạng thái profile
-#   Tab Kiểm tra   : chẩn đoán bảo mật (UFW, AppArmor, sysctl, ClamAV DB, SSH, cổng mạng)
+#   Tab Kiểm tra   : ĐIỂM AN TOÀN 0–100 (UFW, DB ClamAV, Timeshift, earlyoom, bản vá)
+#                    + chẩn đoán bảo mật (UFW, AppArmor, sysctl, ClamAV DB, SSH, cổng mạng)
 #                    + nút khắc phục nhanh (bật UFW + sysctl)
 # Chạy: python3 bytwx-security        (GUI — không chạy sudo; quyền qua pkexec; không bật PUA)
 #       python3 bytwx-security --audit (in chẩn đoán bảo mật ra terminal rồi thoát)
@@ -75,6 +76,12 @@ checkbutton { color: #e6e6e6; }
 
 
 def apply_css():
+    try:
+        theme = Gtk.Settings.get_default().get_property("gtk-theme-name") or ""
+        if "light" in theme.lower():
+            return  # theme sáng (Fluent-Light) tự lo — không nạp CSS tối
+    except Exception:
+        pass
     try:
         provider = Gtk.CssProvider()
         provider.load_from_data(APP_CSS)
@@ -226,6 +233,134 @@ def _public_listen_ports() -> list[str]:
             continue
         ports.add(local)
     return sorted(ports)
+
+
+def _ufw_active() -> bool:
+    rc, out = run_cmd(["ufw", "status"], timeout=10)
+    return rc == 0 and "active" in out.lower() and "inactive" not in out.lower()
+
+
+def _clam_db_age_days() -> int | None:
+    """Tuổi DB ClamAV (ngày); None nếu chưa cài clamav/không có DB."""
+    if shutil.which("clamscan") is None:
+        return None
+    newest = 0
+    for pat in ("daily.cvd", "daily.cld"):
+        for f in glob.glob(os.path.join(CLAM_DB_DIR, pat)):
+            try:
+                newest = max(newest, os.path.getmtime(f))
+            except OSError:
+                continue
+    if newest == 0:
+        return -1  # chưa có DB
+    return int((time.time() - newest) / 86400)
+
+
+def _timeshift_recent(days: int = 14) -> bool | None:
+    """True nếu có snapshot Timeshift trong `days` ngày; None nếu chưa cài timeshift."""
+    if shutil.which("timeshift") is None and not os.path.exists("/usr/bin/bytwx-restore"):
+        return None
+    if os.path.exists("/usr/bin/bytwx-restore"):
+        try:
+            p = subprocess.run(["bytwx-restore", "--check-recent", str(days)],
+                               capture_output=True, timeout=60)
+            if p.returncode == 0:
+                return True
+            if p.returncode == 2:
+                return None  # chưa cài timeshift
+            return False
+        except Exception:
+            pass
+    try:
+        base = "/timeshift/snapshots"
+        entries = [d for d in glob.glob(os.path.join(base, "*"))
+                   if os.path.isdir(d) and not os.path.islink(d)]
+        if not entries:
+            return False
+        newest = max(os.path.getmtime(d) for d in entries)
+        return (time.time() - newest) / 86400 <= days
+    except OSError:
+        return None
+
+
+def _earlyoom_active() -> bool:
+    try:
+        p = subprocess.run(["systemctl", "is-active", "earlyoom"],
+                           capture_output=True, text=True, timeout=8)
+        return p.stdout.strip() == "active"
+    except Exception:
+        return False
+
+
+def _pending_security_updates() -> int:
+    """Số gói bảo mật chờ cập nhật (nguồn -security trong apt list --upgradable)."""
+    try:
+        p = subprocess.run(["apt", "list", "--upgradable"], capture_output=True,
+                           text=True, timeout=60)
+        return sum(1 for line in p.stdout.splitlines()
+                   if "-security" in line and "upgradable" not in line)
+    except Exception:
+        return -1
+
+
+def safety_score() -> dict:
+    """Điểm an toàn 0–100 từ 5 tiêu chí (mỗi tiêu chí 20 điểm)."""
+    criteria = []
+
+    ufw_ok = _ufw_active()
+    criteria.append({"key": "ufw", "title": "Tường lửa UFW đang bật", "weight": 20,
+                     "score": 20 if ufw_ok else 0, "detail": "bật" if ufw_ok else "CHƯA bật"})
+
+    age = _clam_db_age_days()
+    if age is None:
+        criteria.append({"key": "clamav", "title": "DB virus ClamAV mới", "weight": 20,
+                         "score": 20, "detail": "chưa cài ClamAV (không áp dụng)"})
+    elif age < 0:
+        criteria.append({"key": "clamav", "title": "DB virus ClamAV mới", "weight": 20,
+                         "score": 0, "detail": "CHƯA CÓ DB — cần freshclam"})
+    elif age <= 3:
+        criteria.append({"key": "clamav", "title": "DB virus ClamAV mới", "weight": 20,
+                         "score": 20, "detail": f"{age} ngày"})
+    elif age <= 7:
+        criteria.append({"key": "clamav", "title": "DB virus ClamAV mới", "weight": 20,
+                         "score": 10, "detail": f"{age} ngày (nên cập nhật)"})
+    else:
+        criteria.append({"key": "clamav", "title": "DB virus ClamAV mới", "weight": 20,
+                         "score": 0, "detail": f"{age} ngày (quá cũ)"})
+
+    recent = _timeshift_recent(14)
+    if recent is None:
+        criteria.append({"key": "timeshift", "title": "Snapshot Timeshift gần đây (≤ 14 ngày)",
+                         "weight": 20, "score": 20, "detail": "chưa cài Timeshift (không áp dụng)"})
+    else:
+        criteria.append({"key": "timeshift", "title": "Snapshot Timeshift gần đây (≤ 14 ngày)",
+                         "weight": 20, "score": 20 if recent else 0,
+                         "detail": "có mốc gần đây" if recent else "quá 14 ngày / chưa có mốc"})
+
+    early = _earlyoom_active()
+    criteria.append({"key": "earlyoom", "title": "earlyoom chống treo khi hết RAM đang chạy",
+                     "weight": 20, "score": 20 if early else 0,
+                     "detail": "đang chạy" if early else "không chạy"})
+
+    pending = _pending_security_updates()
+    if pending < 0:
+        criteria.append({"key": "updates", "title": "Không có bản vá bảo mật chờ", "weight": 20,
+                         "score": 20, "detail": "không kiểm tra được (mất mạng?)"})
+    else:
+        criteria.append({"key": "updates", "title": "Không có bản vá bảo mật chờ", "weight": 20,
+                         "score": 20 if pending == 0 else 0,
+                         "detail": f"{pending} bản vá chờ" if pending else "đã cập nhật"})
+
+    total = sum(c["score"] for c in criteria)
+    return {"total": total, "criteria": criteria}
+
+
+def score_label(total: int) -> tuple[str, str]:
+    if total >= 80:
+        return "An toàn tốt", "#4cc38a"
+    if total >= 50:
+        return "Cần chú ý", "#e5c07b"
+    return "Có rủi ro", "#e06c75"
 
 
 def audit_lines() -> list[str]:
@@ -963,6 +1098,45 @@ class SecurityApp(Gtk.Window):
     def _make_audit_tab(self) -> Gtk.Widget:
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10,
                       border_width=12)
+
+        # ---- Điểm an toàn 0–100 ----
+        score_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        score_card.get_style_context().add_class("card")
+        srow = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        self.lbl_score_big = Gtk.Label(xalign=0)
+        self.lbl_score_big.set_markup("<span font='20pt' weight='bold'>–</span>")
+        srow.pack_start(self.lbl_score_big, False, False, 0)
+        self.lbl_score_txt = Gtk.Label(xalign=0)
+        self.lbl_score_txt.set_markup("Đang chấm điểm an toàn…")
+        self.lbl_score_txt.set_line_wrap(True)
+        srow.pack_start(self.lbl_score_txt, True, True, 0)
+        self.btn_rescore = Gtk.Button(label="Chấm lại")
+        self.btn_rescore.set_tooltip_text("Chấm lại điểm an toàn (mất ~5–60 giây, kiểm tra mạng APT)")
+        self.btn_rescore.connect("clicked", lambda _b: self._refresh_score(force=True))
+        srow.pack_start(self.btn_rescore, False, False, 0)
+        score_card.pack_start(srow, False, False, 0)
+        self.lbl_score_detail = Gtk.Label(xalign=0)
+        self.lbl_score_detail.set_line_wrap(True)
+        score_card.pack_start(self.lbl_score_detail, False, False, 0)
+        frow = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self.btn_fix_ufw = Gtk.Button(label="Bật UFW")
+        self.btn_fix_ufw.connect("clicked", lambda _b: self._fix_score_item("ufw"))
+        self.btn_fix_clam = Gtk.Button(label="Cập nhật DB")
+        self.btn_fix_clam.connect("clicked", lambda _b: self._update_clam_db())
+        self.btn_fix_early = Gtk.Button(label="Bật earlyoom")
+        self.btn_fix_early.connect("clicked", lambda _b: self._fix_score_item("earlyoom"))
+        self.btn_open_restore = Gtk.Button(label="Mở BytwX Restore")
+        self.btn_open_restore.set_tooltip_text("Lưu mốc khôi phục Timeshift (bytwx-restore)")
+        self.btn_open_restore.connect("clicked", self._open_restore)
+        self.btn_open_update = Gtk.Button(label="Mở BytwX Update")
+        self.btn_open_update.set_tooltip_text("Cài bản vá bảo mật đang chờ (bytwx-update)")
+        self.btn_open_update.connect("clicked", self._open_update)
+        for b in (self.btn_fix_ufw, self.btn_fix_clam, self.btn_fix_early,
+                  self.btn_open_restore, self.btn_open_update):
+            frow.pack_start(b, False, False, 0)
+        score_card.pack_start(frow, False, False, 0)
+        box.pack_start(score_card, False, False, 0)
+
         head = Gtk.Label(xalign=0, label=(
             "Chẩn đoán nhanh tình trạng bảo mật. Mục có dấu ! hoặc ✗ nên xử lý ngay; "
             "dấu ✓ là đang ổn."))
@@ -988,8 +1162,73 @@ class SecurityApp(Gtk.Window):
         scroll.add(self.txt_audit)
         box.pack_start(scroll, True, True, 0)
 
+        self._refresh_score()
         self._refresh_audit()
         return box
+
+    # ---------- Điểm an toàn ----------
+    def _refresh_score(self, force: bool = False):
+        self.lbl_score_txt.set_markup("Đang chấm điểm an toàn…")
+        self.btn_rescore.set_sensitive(False)
+
+        def worker():
+            res = safety_score()
+            GLib.idle_add(self._apply_score, res)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _apply_score(self, res: dict):
+        total = res["total"]
+        label, color = score_label(total)
+        self.lbl_score_big.set_markup(
+            f"<span font='20pt' weight='bold' foreground='{color}'>{total}<small>/100</small></span>")
+        crit = res["criteria"]
+        lines = []
+        for c in crit:
+            mark = "✓" if c["score"] == c["weight"] else ("△" if 0 < c["score"] < c["weight"] else "✗")
+            lines.append(f"{mark} {c['title']} — {c['detail']} ({c['score']}/{c['weight']})")
+        self.lbl_score_txt.set_markup(
+            f"<b>{label}</b> — nhìn phát biết máy an toàn chưa:\n" +
+            "\n".join(GLib.markup_escape_text(l) for l in lines))
+        self.btn_rescore.set_sensitive(True)
+        # bật/tắt nút sửa nhanh theo tiêu chí
+        by_key = {c["key"]: c for c in crit}
+        self.btn_fix_ufw.set_sensitive(by_key["ufw"]["score"] == 0)
+        self.btn_fix_clam.set_sensitive(by_key["clamav"]["score"] < by_key["clamav"]["weight"]
+                                        and by_key["clamav"]["detail"] != "chưa cài ClamAV (không áp dụng)")
+        self.btn_fix_early.set_sensitive(by_key["earlyoom"]["score"] == 0)
+        self.btn_open_restore.set_sensitive(shutil.which("bytwx-restore") is not None
+                                            or shutil.which("timeshift") is not None)
+        self.btn_open_update.set_sensitive(shutil.which("bytwx-update") is not None
+                                           or by_key["updates"]["score"] == 0)
+        return False
+
+    def _fix_score_item(self, key: str):
+        if key == "ufw":
+            script = ("ufw default deny incoming && ufw default allow outgoing && "
+                      "ufw --force enable && systemctl enable ufw 2>/dev/null; true")
+        else:  # earlyoom
+            script = ("command -v earlyoom >/dev/null || DEBIAN_FRONTEND=noninteractive "
+                      "apt-get install -y earlyoom; systemctl enable --now earlyoom; true")
+        self.lbl_score_txt.set_markup("Đang sửa… (hỏi quyền quản trị)")
+        rc, out = run_cmd(["pkexec", "bash", "-c", script], timeout=300)
+        buf = self.txt_audit.get_buffer()
+        buf.insert(buf.get_end_iter(), f"\n\n=== Sửa '{key}' (mã {rc}) ===\n" + (out or ""))
+        self._refresh_score()
+
+    def _open_restore(self, _btn):
+        if shutil.which("bytwx-restore"):
+            subprocess.Popen(["bytwx-restore"])
+        elif shutil.which("bytwx-center"):
+            subprocess.Popen(["bytwx-center"])
+        else:
+            subprocess.Popen(["timeshift-gtk"] if shutil.which("timeshift-gtk") else ["timeshift"])
+
+    def _open_update(self, _btn):
+        if shutil.which("bytwx-update"):
+            subprocess.Popen(["bytwx-update"])
+        elif shutil.which("bytwx-center"):
+            subprocess.Popen(["bytwx-center"])
 
     def _refresh_audit(self):
         lines = audit_lines()

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=BytwX Restore
+Comment=Quản lý snapshot kiểu Time Machine — lưu mốc, quay về mốc cũ khi cập nhật lỗi
+Exec=bytwx-restore
+Icon=bytwx-logo
+StartupNotify=true
+Terminal=false
+Categories=System;Utility;
+Keywords=restore;snapshot;timeshift;khôi phục;mốc;
