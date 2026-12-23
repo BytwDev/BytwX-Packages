@@ -1,12 +1,18 @@
 #!/usr/bin/env bash
 # language: bash · file: BytwX-Tools/bytwx-info/bytwx-info
-# BytwX Info 0.2 — bảng thông tin hệ thống gọn trong terminal: logo BytwX + OS, kernel, CPU,
-# RAM, swap/zram, ổ đĩa, GPU, sức khỏe SSD/NVMe (SMART), TCP congestion, uptime.
-# Chạy: bytwx-info   (menu: bytwx-info --pause)
+# BytwX Info 0.3 — bảng thông tin hệ thống gọn trong terminal: logo BytwX + OS, kernel, CPU,
+# RAM, swap/zram, ổ đĩa, GPU, sức khỏe SSD/NVMe (SMART), TCP congestion, uptime,
+# vi m CPU (microcode), bo mạch chủ, RAM khe cắm.
+# Chạy: bytwx-info          (bảng gọn)
+#       bytwx-info --full   (báo cáo phần cứng ĐẦY ĐỦ bằng inxi: CPU/RAM/GPU/ổ/mạng/âm thanh)
+#       bytwx-info --pause  (chờ Enter trước khi đóng — dùng từ trình chạy app)
 set -uo pipefail
 
 PAUSE=0
 [ "${1:-}" = "--pause" ] && PAUSE=1
+FULL=0
+[ "${1:-}" = "--full" ] && FULL=1
+[ "${2:-}" = "--pause" ] && PAUSE=1
 
 C_HEAD=$'\e[1;97m'   # trắng đậm
 C_DIM=$'\e[38;5;245m' # xám
@@ -87,6 +93,46 @@ qdisc="$(cat /proc/sys/net/core/default_qdisc 2>/dev/null || echo '?')"
 earlyoom_line="chưa bật"
 if systemctl is-active --quiet earlyoom.service 2>/dev/null; then earlyoom_line="đang chạy ✓"; fi
 
+# --- Phần cứng mở rộng (0.3) ---
+# Vi m CPU (microcode): gói đã cài + bản rev kernel đã nạp (từ /proc/cpuinfo)
+mc_pkgs="$(dpkg-query -W -f='${db:Status-Abbrev} ${Package} ${Version}\n' 'intel-microcode' 'amd64-microcode' 2>/dev/null | awk '$1 ~ /^ii/ {printf "%s %s · ", $2, $3}' | sed 's/ · $//')"
+if [ -n "$mc_pkgs" ]; then
+  mc_line="$mc_pkgs"
+else
+  mc_line="chưa cài gói microcode (khuyên cài: sudo apt install intel-microcode amd64-microcode)"
+fi
+cpu_ucode="$(awk '/^microcode/ {print $3; exit}' /proc/cpuinfo 2>/dev/null || true)"
+[ -n "$cpu_ucode" ] && mc_line="$mc_line · rev $cpu_ucode"
+
+# Bo mạch chủ + RAM khe cắm: cần dmidecode (root). Không root thì ghi hướng dẫn ngắn.
+board_line="(cần sudo để đọc dmidecode)"
+ram_slots_line="(cần sudo để đọc dmidecode)"
+if [ "$(id -u)" = "0" ] && command -v dmidecode >/dev/null 2>&1; then
+  board_line="$(dmidecode -t baseboard 2>/dev/null | awk -F': ' '/^Manufacturer:/ {m=$2} /^Product Name:/ {p=$2} END {printf "%s %s", m, p}' || true)"
+  [ -n "$board_line" ] || board_line="(không rõ)"
+  ram_slots_line="$(dmidecode -t memory 2>/dev/null | awk -F': ' '
+    /^Number Of Devices:/ {n=$2}
+    /^Maximum Capacity:/ {max=$2}
+    /^Size:/ && $2 !~ /No Module/ {used++}
+    END {printf "%s/%s khe cắm dùng, tối đa %s", used+0, (n?n:"?"), (max?max:"?")}' || true)"
+  [ -n "$ram_slots_line" ] || ram_slots_line="(không rõ)"
+fi
+
+# ---------- Chế độ --full: báo cáo phần cứng đầy đủ bằng inxi ----------
+if [ "$FULL" = "1" ]; then
+  if command -v inxi >/dev/null 2>&1; then
+    echo "Báo cáo phần cứng đầy đủ (inxi -Fxxxz — ẩn IP/MAC):"
+    inxi -Fxxxz 2>/dev/null || echo "(inxi chạy lỗi — thử: sudo apt install inxi)"
+  else
+    echo "Chưa cài inxi — cài để xem báo cáo đầy đủ: sudo apt install inxi"
+    echo "(bản ISO BytwX đã cài sẵn inxi; lệnh này chỉ báo lỗi khi bị gỡ)"
+  fi
+  if [ "$PAUSE" = "1" ]; then
+    read -r -p "Nhấn Enter để đóng..." _ || true
+  fi
+  exit 0
+fi
+
 row() { printf '  %s%-11s%s %s\n' "$C_KEY" "$1" "$C_OFF" "$2"; }
 
 printf '\n'
@@ -107,6 +153,9 @@ row "Swappiness" "$swappiness"
 row "Ổ đĩa /" "$disk_line"
 row "Sức khỏe ổ" "$disk_health"
 row "GPU" "$gpu_line"
+row "Vi m CPU" "$mc_line"
+row "Bo mạch" "$board_line"
+row "RAM khe cắm" "$ram_slots_line"
 row "Mạng TCP" "congestion=$tcp_cc · qdisc=$qdisc"
 row "EarlyOOM" "$earlyoom_line"
 row "IP nội bộ" "$ip_line"

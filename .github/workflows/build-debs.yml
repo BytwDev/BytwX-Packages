@@ -1,7 +1,12 @@
 # language: yaml · file: .github/workflows/build-debs.yml · target: GitHub Actions (ubuntu-latest)
-# CI của BytwX-Packages: build lại đúng gói có file thay đổi (so bằng git diff thuần —
-# không dùng dorny/paths-filter để tránh nhầm output), .deb lên Artifact;
-# khi đẩy tag v* thì gắn .deb vào GitHub Release cho BytwX-OS tải qua fetch-custom-debs.sh.
+# CI của BytwX-Packages:
+#   lint     — bash -n + compile Python + kiểm tra debian/* (chặn bug trước khi build)
+#   security — gitleaks quét secret/token + bandit quét Python (báo cáo)
+#   detect   — chọn gói cần build + kiểm tra sync Tools -> Packages
+#   build    — dpkg-buildpackage gói có thay đổi; .deb lên Artifact
+#   release  — đẩy tag v* => .deb + SHA256SUMS + NỘI DUNG releases/<tag>.md lên GitHub Release
+#              (THIẾU releases/<tag>.md => FAIL — quy ước Release Notes theo mục
+#              [Highlight] [Add] [Change] [Fix] [Remove], xem releases/README.md)
 # Chạy thủ công (workflow_dispatch) => build toàn bộ gói có debian/control.
 
 name: Build .deb packages
@@ -16,8 +21,98 @@ permissions:
   contents: write   # cần để tạo Release
 
 jobs:
+  lint:
+    name: Kiểm tra bug / cú pháp
+    runs-on: ubuntu-latest
+    steps:
+      - name: Lấy mã nguồn
+        uses: actions/checkout@v4
+
+      - name: Cài công cụ kiểm tra
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y shellcheck desktop-file-utils
+
+      - name: bash -n mọi script shell
+        run: |
+          set -euo pipefail
+          FAIL=0
+          while IFS= read -r -d '' f; do
+            head -n1 "$f" | grep -qE '#!.*(sh|bash)' || continue
+            bash -n "$f" || { echo "::error::bash -n FAIL: $f"; FAIL=1; }
+          done < <(find . -path ./.git -prune -o -type f -print0 \
+                     | grep -zvE 'vendor/|\.git/')
+          [ "$FAIL" = "0" ] || exit 1
+          echo "bash -n OK"
+
+      - name: Compile mọi script Python
+        run: |
+          set -euo pipefail
+          FAIL=0
+          while IFS= read -r -d '' f; do
+            head -n1 "$f" | grep -q python3 || continue
+            python3 -m py_compile "$f" || { echo "::error::py_compile FAIL: $f"; FAIL=1; }
+          done < <(find . -path ./.git -prune -o -type f -print0 \
+                     | grep -zvE 'vendor/|\.git/')
+          [ "$FAIL" = "0" ] || exit 1
+          echo "py_compile OK"
+
+      - name: shellcheck (chỉ cảnh báo, không chặn)
+        continue-on-error: true
+        run: |
+          while IFS= read -r -d '' f; do
+            head -n1 "$f" | grep -qE '#!.*bash' || continue
+            shellcheck -S style "$f" || true
+          done < <(find scripts packages/*/usr/bin -type f 2>/dev/null -print0 || true)
+
+      - name: Kiểm tra file .desktop (desktop-file-validate, chỉ cảnh báo)
+        continue-on-error: true
+        run: find . -name '*.desktop' -not -path './.git/*' -print0 | xargs -0 -r desktop-file-validate || true
+
+      - name: Kiểm tra debian/ của từng gói (changelog hợp lệ + đủ file bắt buộc)
+        run: |
+          set -euo pipefail
+          FAIL=0
+          for d in packages/*/; do
+            pkg="$(basename "$d")"
+            [ -f "${d}debian/control" ] || continue
+            for f in control changelog copyright install rules; do
+              if [ ! -s "${d}debian/$f" ]; then
+                echo "::error::$pkg thiếu/debian/$f rỗng"; FAIL=1
+              fi
+            done
+            # dpkg-parsechangelog: changelog sai định dạng => lỗi
+            dpkg-parsechangelog -l "${d}debian/changelog" >/dev/null \
+              || { echo "::error::$pkg debian/changelog sai định dạng"; FAIL=1; }
+          done
+          [ "$FAIL" = "0" ] || exit 1
+          echo "debian/* OK"
+
+  security:
+    name: Quét bảo mật (secret + Python)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Lấy mã nguồn (đủ lịch sử cho gitleaks)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Gitleaks — quét secret/token/key rò rỉ (CHẶN build)
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Bandit — quét lỗi bảo mật Python (chỉ báo cáo, không chặn)
+        continue-on-error: true
+        run: |
+          pip install --quiet bandit || true
+          FILES="$(find . -path ./.git -prune -o -type f -print0 \
+            | xargs -0 grep -lZ '^#!/usr/bin/env python3' 2>/dev/null | tr '\0' ' ' || true)"
+          [ -n "${FILES// }" ] && bandit -q $FILES || true
+
   detect:
     name: Xác định gói cần build
+    needs: [lint, security]
     runs-on: ubuntu-latest
     outputs:
       packages: ${{ steps.set.outputs.packages }}
@@ -123,6 +218,20 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
+      - name: Lấy mã nguồn (để đọc releases/<tag>.md + lịch sử commit)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Tạo nội dung Release Notes (mục [Highlight][Add][Change][Fix][Remove])
+        # Quy ước: file releases/<tag>.md PHẢI tồn tại — thiếu => DỪNG, không phát hành Release rỗng.
+        run: |
+          set -euo pipefail
+          chmod +x scripts/release-notes.sh
+          bash scripts/release-notes.sh "${{ github.ref_name }}" > release-notes.md
+          echo "----- Release Notes -----"
+          cat release-notes.md
+
       - name: Tải .deb từ Artifact
         uses: actions/download-artifact@v4
         with:
@@ -137,16 +246,17 @@ jobs:
           sha256sum *.deb | LC_ALL=C sort -k2 > SHA256SUMS
           cat SHA256SUMS
 
-      - name: Đẩy lên GitHub Releases
+      - name: Đẩy lên GitHub Releases (kèm nội dung Release Notes)
         env:
           GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}   # job này không checkout — gh cần biết repo qua env
+          GH_REPO: ${{ github.repository }}   # job này checkout rồi — gh vẫn cần repo qua env khi chạy ngoài workspace
         run: |
           TAG="${{ github.ref_name }}"
           ASSETS=(out/*.deb out/SHA256SUMS)
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "${ASSETS[@]}" --clobber
+            gh release edit "$TAG" --notes-file release-notes.md
           else
             gh release create "$TAG" "${ASSETS[@]}" --title "BytwX packages $TAG" \
-              --notes "Gói .deb tự build kèm SHA256SUMS — BytwX-OS tải và xác minh qua scripts/fetch-custom-debs.sh."
+              --notes-file release-notes.md
           fi

@@ -1,4 +1,11 @@
-bytwx-info (0.2+bytwx1) adrien; urgency=medium
+bytwx-info (0.3+bytwx1) bytwx; urgency=medium
+
+  * che do --full: bao cao phan cung DAY DU bang inxi (CPU/RAM/GPU/o/mang/am thanh);
+    bang gon them 3 dong: vi m CPU (microcode), bo mach chu, RAM khe cam (dmidecode khi root)
+
+ -- Bytw <duonghoangkkirru138dz@gmail.com>  Tue, 23 Dec 2026 21:05:00 +0700
+
+bytwx-info (0.3+bytwx1) adrien; urgency=medium
 
   * BytwX 0.2: thêm GPU (lspci -nnk + driver đang dùng), sức khỏe SSD/NVMe
     (SMART qua smartctl nếu có quyền), TCP congestion + qdisc (BBR), EarlyOOM
