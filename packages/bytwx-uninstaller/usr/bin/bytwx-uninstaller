@@ -431,7 +431,6 @@ class UninstallApp(Gtk.Window):
         self.spinner.start()
         self.btn_uninstall.set_sensitive(False)
         self.lbl_state.set_text("Đang gỡ… (có thể hỏi quyền quản trị)")
-        self._append_log = getattr(self, "_append_log", None)
 
         def worker():
             def say(t):

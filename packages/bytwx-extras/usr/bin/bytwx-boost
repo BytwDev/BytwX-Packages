@@ -59,6 +59,9 @@ case "${1:-toggle}" in
       dnd_old="$(xfconf-query -c xfce4-notifyd -p /do-not-disturb 2>/dev/null || echo false)"
       set_state dnd "$dnd_old"
     fi
+    # LƯU preset hiệu ứng TRƯỚC khi bytwx-effects light ghi đè effects.preset
+    pf="${XDG_CONFIG_HOME:-$HOME/.config}/bytwx/effects.preset"
+    if [ -f "$pf" ]; then set_state preset "$(head -n1 "$pf" | tr -d '[:space:]')"; else set_state preset smooth; fi
     # Bật chế độ Game
     if ! set_power_profile performance; then
       notify "Không đổi được power profile (cần power-profiles-daemon) — vẫn tắt hiệu ứng + tắt thông báo."
@@ -77,17 +80,17 @@ case "${1:-toggle}" in
     fi
     prof="$(get_state profile)"; [ -z "$prof" ] && prof="balanced"
     set_power_profile "$prof" || true
-    # Trả lại hiệu ứng như cũ
+    # Trả lại hiệu ứng như cũ: khôi phục ĐÚNG preset đã lưu trước khi Boost ghi đè thành light
+    saved_preset="$(get_state preset)"; [ -z "$saved_preset" ] && saved_preset="smooth"
+    pf_dir="${XDG_CONFIG_HOME:-$HOME/.config}/bytwx"
+    mkdir -p "$pf_dir"; printf '%s\n' "$saved_preset" > "$pf_dir/effects.preset"
     if [ "$(get_state picom)" = "1" ] || pgrep -x picom >/dev/null 2>&1; then
-      preset="smooth"
-      pf="${XDG_CONFIG_HOME:-$HOME/.config}/bytwx/effects.preset"
-      [ -f "$pf" ] && preset="$(head -n1 "$pf" | tr -d '[:space:]')"
-      command -v bytwx-effects >/dev/null 2>&1 && bytwx-effects "$preset" >/dev/null 2>&1 || true
+      command -v bytwx-effects >/dev/null 2>&1 && bytwx-effects "$saved_preset" >/dev/null 2>&1 || true
     else
       command -v bytwx-effects >/dev/null 2>&1 && bytwx-effects light >/dev/null 2>&1 || true
     fi
     set_dnd "$(get_state dnd || echo false)"
-    del_state active; del_state profile; del_state picom; del_state dnd
+    del_state active; del_state profile; del_state picom; del_state dnd; del_state preset
     notify "Đã tắt chế độ Game — trả lại như cũ."
     ;;
   toggle)

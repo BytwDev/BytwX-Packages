@@ -1,4 +1,10 @@
-bytwx-extras (1.0+bytwx1) bytwx; urgency=medium
+bytwx-extras (1.0.1+bytwx1) bytwx; urgency=medium
+
+  * sua loi: boost luu/khoi phuc dung preset hieu ung truoc-sau khi bat (truoc day bi mat preset); nightlight --auto khong ghi de lua chon thu cong (manual); clipboard co duong da cho daemon xfce4-clipman; thunar-actions scan dung script tam (duong dan co khoang trang); notify-watch khong bao nham khi chua cai timeshift
+
+ -- Bytw <duonghoangkkirru138dz@gmail.com>  Tue, 23 Dec 2026 20:20:00 +0700
+
+bytwx-extras (1.0.1+bytwx1) bytwx; urgency=medium
 
   * bytwx-extras — bộ tiện ích UX hằng ngày (kiểu Windows 11 + PowerToys)
 

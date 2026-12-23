@@ -65,6 +65,12 @@ button:hover { background-color: #2f323a; border-color: #5a5e69; }
 button:active, button:checked { background-color: #3a3d46; }
 button:disabled { color: #6b6e76; background-color: #1d1f23; }
 label { color: #e6e6e6; }
+.card {
+  background-color: #1e2026;
+  border: 1px solid #2f323a;
+  border-radius: 10px;
+  padding: 10px;
+}
 textview, textview text {
   background-color: #101115;
   color: #d7d9de;
@@ -257,27 +263,25 @@ def _clam_db_age_days() -> int | None:
 
 
 def _timeshift_recent(days: int = 14) -> bool | None:
-    """True nếu có snapshot Timeshift trong `days` ngày; None nếu chưa cài timeshift."""
+    """True nếu có snapshot Timeshift trong `days` ngày; None nếu chưa cài/không đọc được.
+    KHÔNG gọi pkexec (chấm điểm chạy nền — hỏi mật khẩu là phiền)."""
     if shutil.which("timeshift") is None and not os.path.exists("/usr/bin/bytwx-restore"):
         return None
-    if os.path.exists("/usr/bin/bytwx-restore"):
-        try:
-            p = subprocess.run(["bytwx-restore", "--check-recent", str(days)],
-                               capture_output=True, timeout=60)
-            if p.returncode == 0:
-                return True
-            if p.returncode == 2:
-                return None  # chưa cài timeshift
-            return False
-        except Exception:
-            pass
     try:
         base = "/timeshift/snapshots"
-        entries = [d for d in glob.glob(os.path.join(base, "*"))
-                   if os.path.isdir(d) and not os.path.islink(d)]
+        if not os.path.isdir(base):
+            return False if os.access(base, os.F_OK) else None
+        entries = os.listdir(base)
         if not entries:
             return False
-        newest = max(os.path.getmtime(d) for d in entries)
+        newest = 0.0
+        for name in entries:
+            try:
+                newest = max(newest, os.path.getmtime(os.path.join(base, name)))
+            except OSError:
+                continue
+        if newest == 0:
+            return None  # không đọc được metadata (quyền) — không đoán mò
         return (time.time() - newest) / 86400 <= days
     except OSError:
         return None

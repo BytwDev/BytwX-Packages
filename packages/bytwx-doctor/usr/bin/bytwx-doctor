@@ -80,8 +80,8 @@ FIX_APT = (
 def _check_units(_):
     rc, out = run(["systemctl", "--no-pager", "--no-legend", "--plain", "list-units",
                    "--state=failed"], timeout=10)
-    units = [l.split()[0] for l in out.splitlines() if l.strip() and ".service" in l or ".timer" in l or ".mount" in l]
-    units = [u for l in out.splitlines() for u in [l.split()[0]] if u]
+    units = [l.split()[0] for l in out.splitlines() if l.strip() and l.split()[0].endswith(
+        (".service", ".timer", ".mount", ".socket", ".target", ".path"))]
     if units:
         return "fail", "Unit lỗi: " + ", ".join(units[:4])
     return "ok", "Không có systemd unit nào failed."

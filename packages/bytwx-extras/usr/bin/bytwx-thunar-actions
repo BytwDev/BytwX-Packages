@@ -58,14 +58,22 @@ case "$cmd" in
       notify "Chưa có ClamAV — cài bằng: sudo apt install clamav clamav-freshclam (hoặc mở BytwX Security)"
       exit 1
     fi
-    ARGS=""
-    for p in "$@"; do ARGS="$ARGS '$p'"; done
+    # Ghi script tạm (đường dẫn có khoảng trắng/ký tự lạ vẫn an toàn — không nhét vào --command)
+    run_script="$(mktemp /tmp/bytwx-scan-XXXXXX.sh)"
+    {
+      echo "#!/bin/bash"
+      echo "\"$SCANNER\" \"\$@\" 2>&1 | tee \"$log\""
+      echo "rc=\${PIPESTATUS[0]}"
+      echo "echo; echo \"Xong (mã \$rc) — Enter để đóng:\"; read"
+    } > "$run_script"
+    chmod +x "$run_script"
     if has_display && command -v xfce4-terminal >/dev/null 2>&1; then
-      # Chạy trong terminal để thấy tiến trình, giữ cửa sổ cho tới khi bấm Enter
-      xfce4-terminal --title="BytwX Security — Quét virus" \
-        --command="bash -c '$SCANNER $ARGS 2>&1 | tee $log; echo; echo -n \"Xong — Enter để đóng: \"; read'" >/dev/null 2>&1 &
+      xfce4-terminal --title="BytwX Security — Quét virus" --command="bash '$run_script'" >/dev/null 2>&1 &
+      # Dọn script tạm sau 1 giờ (đủ thời gian quét)
+      ( sleep 3600; rm -f "$run_script" ) >/dev/null 2>&1 &
     else
-      bash -c "$SCANNER $ARGS" > "$log" 2>&1 || true
+      bash "$run_script" >/dev/null 2>&1 || true
+      rm -f "$run_script"
       if grep -qiE 'FOUND|INFECTED' "$log"; then
         notify "⚠ Phát hiện tệp đáng ngờ — xem log: $log"
       else

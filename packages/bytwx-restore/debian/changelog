@@ -1,4 +1,10 @@
-bytwx-restore (1.0+bytwx1) bytwx; urgency=medium
+bytwx-restore (1.0.1+bytwx1) bytwx; urgency=medium
+
+  * sua loi: --check-recent doc /timeshift/snapshots truc tiep (khong con ho pkexec khi duoc goi boi timer/notify-watch/security); khong doc duoc => ma 0 (bo qua, khong bao nham)
+
+ -- Bytw <duonghoangkkirru138dz@gmail.com>  Tue, 23 Dec 2026 20:20:00 +0700
+
+bytwx-restore (1.0.1+bytwx1) bytwx; urgency=medium
 
   * BytwX Restore — quản lý snapshot kiểu Time Machine
 

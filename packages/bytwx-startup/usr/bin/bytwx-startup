@@ -26,7 +26,7 @@ CORE_SYSTEM_UNITS = {
     "cron.service", "cronie.service", "rsyslog.service", "dbus.socket",
     "getty@.service", "ssh.service", "sshd.service", "apparmor.service",
     "ufw.service", "logind.service", "systemd-journald.service",
-    "systemd-logind.service", "systemd-udevd.service", " NetworkManager-wait-online.service",
+    "systemd-logind.service", "systemd-udevd.service",
     "gdm.service", "sddm.service", "xdm.service", "kerneloops.service",
     "packagekit.service", "swap*",
 }
@@ -136,12 +136,8 @@ def autostart_entries() -> list[dict]:
                             meta["name"] = meta.get("name", fn)
             except OSError:
                 continue
-            # entry user đè entry system cùng tên
+            # File user (Hidden=true) đè file hệ thống cùng tên — bỏ bản hệ thống để đỡ rối
             if key in seen and origin == "system":
-                for e in entries:
-                    if e["file"] == fn and e["origin"] == "system":
-                        e["enabled"] = False
-                        e["shadowed"] = True
                 continue
             seen.add(key)
             meta.setdefault("name", fn[:-8])

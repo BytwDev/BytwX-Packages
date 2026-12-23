@@ -82,6 +82,29 @@ TYPE_LABEL = {"O": "Theo yêu cầu", "B": "Khi boot", "H": "Hằng giờ",
               "D": "Hằng ngày", "W": "Hằng tuần", "M": "Hằng tháng"}
 
 
+def snapshot_age_rootless(days: int) -> int | None:
+    """Tuổi mốc mới nhất (ngày) KHÔNG cần root: đọc trực tiếp /timeshift/snapshots.
+    Trả về None nếu không đọc được (không có quyền) — không bao giờ hỏi pkexec."""
+    base = "/timeshift/snapshots"
+    try:
+        if not os.path.isdir(base):
+            return None if not os.access(base, os.F_OK) else None
+        entries = os.listdir(base)
+        if not entries:
+            return -1  # có thư mục snapshots nhưng trống => chưa có mốc
+        newest = 0.0
+        for name in entries:
+            try:
+                newest = max(newest, os.path.getmtime(os.path.join(base, name)))
+            except OSError:
+                continue
+        if newest == 0:
+            return None  # không đọc được metadata
+        return (time.time() - newest) / 86400
+    except OSError:
+        return None  # PermissionError v.v. — coi như không rõ, không hỏi quyền
+
+
 def newest_age_days() -> int | None:
     """Tuổi của mốc mới nhất (ngày); None nếu chưa cài timeshift hoặc không có mốc."""
     if not shutil.which("timeshift") and not os.path.exists("/usr/bin/timeshift"):
@@ -424,8 +447,13 @@ def main() -> int:
         if shutil.which("timeshift") is None and not os.path.exists("/usr/bin/timeshift"):
             print(f"CHƯA CÀI timeshift — không có mốc nào trong {days} ngày qua.")
             return 2
-        age = newest_age_days()
+        # KHÔNG dùng pkexec ở đây (được gọi bởi timer/công cụ khác mỗi giờ — hỏi mật khẩu là spam).
+        # Đọc /timeshift/snapshots trực tiếp; không đọc được (quyền) => mã 0 (không rõ — không cảnh báo).
+        age = snapshot_age_rootless(days)
         if age is None:
+            print(f"Không đọc được /timeshift/snapshots (cần quyền) — bỏ qua kiểm tra {days} ngày.")
+            return 0
+        if age < 0:
             print(f"CHƯA CÓ MỐC nào (cần mốc trong {days} ngày qua).")
             return 1
         print(f"Mốc mới nhất cách đây {age:.1f} ngày.")

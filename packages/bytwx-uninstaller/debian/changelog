@@ -1,4 +1,10 @@
-bytwx-uninstaller (1.0+bytwx1) bytwx; urgency=medium
+bytwx-uninstaller (1.0.1+bytwx1) bytwx; urgency=medium
+
+  * don code: bo dong thua trong luong go
+
+ -- Bytw <duonghoangkkirru138dz@gmail.com>  Tue, 23 Dec 2026 20:20:00 +0700
+
+bytwx-uninstaller (1.0.1+bytwx1) bytwx; urgency=medium
 
   * BytwX Uninstaller — gỡ app sạch rác
 

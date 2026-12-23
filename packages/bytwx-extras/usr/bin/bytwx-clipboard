@@ -21,5 +21,13 @@ if command -v copyq >/dev/null 2>&1; then
   exec copyq toggle
 fi
 
+# Chỉ có daemon xfce4-clipman (một số bản không có lệnh history):
+# bật daemon + hướng dẫn dùng plugin clipman trên taskbar / Ctrl+Shift+H
+if command -v xfce4-clipman >/dev/null 2>&1; then
+  pgrep -x xfce4-clipman >/dev/null 2>&1 || xfce4-clipman --daemon >/dev/null 2>&1 || true
+  notify "Clipman đã chạy nền. Xem lịch sử bằng biểu tượng clipboard trên taskbar (hoặc cài copyq để có cửa sổ Super+V)."
+  exit 0
+fi
+
 notify "Chưa có trình quản lý clipboard — cài bằng: sudo apt install xfce4-clipman-plugin (hoặc mở BytwX Center → Cài nhanh)"
 exit 1

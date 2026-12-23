@@ -78,9 +78,15 @@ fi
 
 # --- d) Snapshot Timeshift quá cũ ---
 if command -v timeshift >/dev/null 2>&1 || [ -x /usr/bin/bytwx-restore ]; then
-  if [ -x /usr/bin/bytwx-restore ] && /usr/bin/bytwx-restore --check-recent 14 >/dev/null 2>&1; then
-    : # có snapshot trong 14 ngày — tốt
-  elif [ -x /usr/bin/bytwx-restore ]; then
+  snap_rc=99
+  if [ -x /usr/bin/bytwx-restore ]; then
+    /usr/bin/bytwx-restore --check-recent 14 >/dev/null 2>&1 && snap_rc=0 || snap_rc=$?
+  fi
+  if [ "$snap_rc" = "0" ]; then
+    : # có snapshot trong 14 ngày (hoặc không đọc được) — tốt / bỏ qua
+  elif [ "$snap_rc" = "2" ]; then
+    : # chưa cài timeshift — không nhắc (bytwx-security sẽ hướng dẫn khi cần)
+  elif [ "$snap_rc" = "1" ]; then
     notify_once snapshot "Đã lâu chưa có mốc khôi phục Timeshift — mở BytwX Restore để lưu mốc."
   elif [ -d /timeshift/snapshots ]; then
     latest="$(find /timeshift/snapshots -mindepth 1 -maxdepth 1 -type d -printf '%T@\n' 2>/dev/null | sort -n | tail -n1 || true)"

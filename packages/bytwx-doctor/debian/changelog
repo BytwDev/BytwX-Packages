@@ -1,4 +1,10 @@
-bytwx-doctor (1.0+bytwx1) bytwx; urgency=medium
+bytwx-doctor (1.0.1+bytwx1) bytwx; urgency=medium
+
+  * sua loi: parse danh sach unit failed chinh xac hon (.service/.timer/.mount/.socket)
+
+ -- Bytw <duonghoangkkirru138dz@gmail.com>  Tue, 23 Dec 2026 20:20:00 +0700
+
+bytwx-doctor (1.0.1+bytwx1) bytwx; urgency=medium
 
   * BytwX Doctor — chẩn đoán & tự sửa 1 chạm
 

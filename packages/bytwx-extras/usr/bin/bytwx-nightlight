@@ -72,6 +72,10 @@ reset() {
 case "${1:-status}" in
   --auto|auto-run)
     conf_ensure
+    # Người dùng đang chọn thủ công (bytwx-nightlight on <temp>) -> --auto không đụng vào
+    if [ "$(conf_get manual)" = "1" ]; then
+      exit 0
+    fi
     if [ "$(conf_get auto)" = "1" ] && [ "$(conf_get enabled)" = "1" ]; then
       if ! command -v redshift >/dev/null 2>&1; then
         notify_once no-redshift "Ánh sáng đêm cần redshift — cài: sudo apt install redshift"
