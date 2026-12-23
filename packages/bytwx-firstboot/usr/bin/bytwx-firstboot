@@ -35,8 +35,39 @@ echo 'Asia/Ho_Chi_Minh' > /etc/timezone
 # Locale tiếng Việt (nếu có locale-gen)
 if command -v locale-gen >/dev/null 2>&1; then
   sed -i 's/^# *vi_VN.UTF-8/vi_VN.UTF-8/' /etc/locale.gen 2>/dev/null || true
+  grep -q '^vi_VN.UTF-8' /etc/locale.gen 2>/dev/null || echo 'vi_VN.UTF-8 UTF-8' >> /etc/locale.gen
   locale-gen >/dev/null 2>&1 || true
 fi
+if locale -a 2>/dev/null | grep -qi '^vi_VN\.utf-\?8$'; then
+  cat > /etc/default/locale <<'LOCALE'
+LANG=vi_VN.UTF-8
+LANGUAGE=vi:en
+LC_NUMERIC=vi_VN.UTF-8
+LC_TIME=vi_VN.UTF-8
+LC_MONETARY=vi_VN.UTF-8
+LC_PAPER=vi_VN.UTF-8
+LC_NAME=vi_VN.UTF-8
+LC_ADDRESS=vi_VN.UTF-8
+LC_TELEPHONE=vi_VN.UTF-8
+LC_MEASUREMENT=vi_VN.UTF-8
+LOCALE
+fi
+# Biến môi trường tiếng Việt + bộ gõ cho mọi phiên
+touch /etc/environment
+setenv_vi() {
+  if grep -q "^$1=" /etc/environment 2>/dev/null; then
+    sed -i "s|^$1=.*|$1=$2|" /etc/environment
+  else
+    echo "$1=$2" >> /etc/environment
+  fi
+}
+setenv_vi LANG vi_VN.UTF-8
+setenv_vi LANGUAGE vi:en
+setenv_vi TZ Asia/Ho_Chi_Minh
+setenv_vi GTK_IM_MODULE fcitx
+setenv_vi QT_IM_MODULE fcitx
+setenv_vi XMODIFIERS @im=fcitx
+setenv_vi SDL_IM_MODULE fcitx
 for u in $(awk -F: '$3 >= 1000 && $3 < 65000 {print $1}' /etc/passwd); do
   h="$(getent passwd "$u" | cut -d: -f6)"
   [ -d "$h" ] || continue
@@ -58,9 +89,24 @@ Layout=
 [GroupOrder]
 0=Default
 PROFILE
+  cat > "$h/.config/fcitx5/config" <<'FCITXCFG'
+[Behavior]
+ActiveByDefault=True
+ShareInputState=No
+PreeditEnabledByDefault=True
+ShowInputMethodInformation=True
+CompactInputMethodInformation=True
+
+[Hotkey]
+EnumerateWithTriggerKeys=True
+
+[Hotkey/TriggerKeys]
+0=Control+space
+1=Super+space
+FCITXCFG
   chown -R "$u:$u" "$h/.config/fcitx5"
 done
-echo '[OK] Tiếng Việt + fcitx5-unikey đã sẵn sàng (đăng xuất/đăng nhập lại để áp dụng).'
+echo '[OK] Tiếng Việt + fcitx5-unikey (Ctrl+Space) đã sẵn sàng (đăng xuất/đăng nhập lại để áp dụng).'
 """
 
 

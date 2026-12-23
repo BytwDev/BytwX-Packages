@@ -2,11 +2,15 @@
 # language: Python 3 (PyGObject GTK3) · file: BytwX-Tools/security/bytwx-security
 # BytwX Security — trung tâm bảo mật của BytwX:
 #   Tab Quét virus : quét clamscan/clamdscan, chống quét nhầm (loại trừ mặc định + config),
-#                    cách ly file nhiễm + khôi phục, lịch quét /home hằng tuần (systemd timer)
+#                    cách ly file nhiễm + khôi phục, lịch quét /home hằng tuần (systemd timer),
+#                    cập nhật DB ClamAV (freshclam), quét nhanh Downloads/USB
 #   Tab Cách ly    : xem/xem lại vị trí gốc/khôi phục/xóa vĩnh viễn file đã cách ly
-#   Tab Tường lửa  : ufw trạng thái + bật/tắt (pkexec)
+#   Tab Tường lửa  : ufw trạng thái + bật/tắt (pkexec) + áp dụng tinh chỉnh sysctl bảo mật
 #   Tab AppArmor   : trạng thái profile
-# Chạy: python3 bytwx-security  (không chạy sudo; quyền qua pkexec; không bật PUA — giảm báo nhầm)
+#   Tab Kiểm tra   : chẩn đoán bảo mật (UFW, AppArmor, sysctl, ClamAV DB, SSH, cổng mạng)
+#                    + nút khắc phục nhanh (bật UFW + sysctl)
+# Chạy: python3 bytwx-security        (GUI — không chạy sudo; quyền qua pkexec; không bật PUA)
+#       python3 bytwx-security --audit (in chẩn đoán bảo mật ra terminal rồi thoát)
 
 import datetime
 import glob
@@ -15,7 +19,9 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import threading
+import time
 
 import gi
 
@@ -157,6 +163,165 @@ def db_updated_at() -> str:
     return datetime.datetime.fromtimestamp(newest).strftime("%d/%m/%Y %H:%M")
 
 
+def _read_text(path: str) -> str:
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            return fh.read()
+    except OSError:
+        return ""
+
+
+def _sysctl_runtime(key: str) -> str:
+    return " ".join(_read_text("/proc/sys/" + key.replace(".", "/")).split())
+
+
+def load_hardening_items() -> list[tuple[str, str]]:
+    """Đọc các cặp key=value trong /etc/sysctl.d/99-bytwx-security.conf."""
+    items: list[tuple[str, str]] = []
+    for raw in _read_text(SECURITY_SYSCTL).splitlines():
+        line = raw.split("#", 1)[0].strip()
+        if "=" not in line:
+            continue
+        key, val = line.split("=", 1)
+        key, val = key.strip(), val.strip()
+        if key and val:
+            items.append((key, val))
+    return items
+
+
+def _ufw_default_input_policy() -> str:
+    m = re.search(r'^DEFAULT_INPUT_POLICY="?([A-Z]+)"?',
+                  _read_text("/etc/default/ufw"), re.M)
+    return m.group(1) if m else "?"
+
+
+def _aa_profile_count() -> tuple[int | None, str]:
+    txt = _read_text("/sys/kernel/security/apparmor/profiles")
+    lines = [ln for ln in txt.splitlines() if ln.strip()]
+    if lines:
+        return len(lines), ""
+    rc, out = run_cmd(["aa-status"], timeout=15)
+    if rc == 0:
+        m = re.search(r"(\d+)\s+profiles?\s+are\s+loaded", out)
+        if m:
+            return int(m.group(1)), ""
+        if "apparmor module is loaded" in out:
+            return 0, ""
+    return None, "không đọc được (cần quyền root hoặc AppArmor chưa bật)"
+
+
+def _public_listen_ports() -> list[str]:
+    """Cổng TCP/UDP đang nghe trên mọi giao diện (không phải loopback)."""
+    rc, out = run_cmd(["ss", "-tulnH"], timeout=15)
+    if rc != 0:
+        return []
+    ports: set[str] = set()
+    for line in out.splitlines():
+        parts = line.split()
+        if len(parts) < 5:
+            continue
+        local = parts[4]
+        addr = local.rsplit(":", 1)[0].strip("[]")
+        if addr.startswith("127.") or addr in ("::1", "::ffff:127.0.0.1"):
+            continue
+        ports.add(local)
+    return sorted(ports)
+
+
+def audit_lines() -> list[str]:
+    """Chẩn đoán bảo mật nhanh — dùng chung cho tab 'Kiểm tra' và `bytwx-security --audit`."""
+    lines: list[str] = []
+    ok, warn, bad = "  ✓ ", "  ! ", "  ✗ "
+
+    # 1) UFW
+    if not shutil.which("ufw"):
+        lines.append(bad + "Tường lửa UFW: chưa cài gói 'ufw'")
+    else:
+        m = re.search(r"^ENABLED=(yes|no)", _read_text("/etc/ufw/ufw.conf"), re.M)
+        conf_on = bool(m and m.group(1) == "yes")
+        on = service_active("ufw") or conf_on
+        policy = _ufw_default_input_policy()
+        if not on:
+            lines.append(bad + "Tường lửa UFW: ĐANG TẮT — nên bật (tab Tường lửa)")
+        elif policy not in ("DROP", "REJECT"):
+            lines.append(warn + f"Tường lửa UFW: đang bật nhưng chính sách vào mặc định là {policy} (nên DROP)")
+        else:
+            lines.append(ok + f"Tường lửa UFW: đang bật, chặn vào mặc định ({policy})")
+
+    # 2) AppArmor
+    aa_sys = _read_text("/sys/module/apparmor/parameters/enabled").strip()
+    aa_on = service_active("apparmor") or aa_sys.upper().startswith("Y")
+    if aa_on:
+        count, why = _aa_profile_count()
+        if count is None:
+            lines.append(warn + f"AppArmor: đang bật — số profile: {why}")
+        elif count > 0:
+            lines.append(ok + f"AppArmor: đang bật — {count} profile đã nạp")
+        else:
+            lines.append(warn + "AppArmor: đang bật nhưng chưa có profile nào được nạp")
+    else:
+        lines.append(bad + "AppArmor: ĐANG TẮT — kiểm tra gói 'apparmor' / tham số kernel")
+
+    # 3) Sysctl hardening
+    items = load_hardening_items()
+    if not items:
+        lines.append(warn + "Tinh chỉnh sysctl: chưa có /etc/sysctl.d/99-bytwx-security.conf")
+    else:
+        mismatched: list[str] = []
+        for key, want in items:
+            have = _sysctl_runtime(key)
+            if have != want:
+                mismatched.append(f"{key}={have} (muốn {want})")
+        good = len(items) - len(mismatched)
+        if not mismatched:
+            lines.append(ok + f"Tinh chỉnh sysctl: {good}/{len(items)} khóa bảo mật có hiệu lực")
+        else:
+            shown = "; ".join(mismatched[:4])
+            more = f" … (+{len(mismatched) - 4})" if len(mismatched) > 4 else ""
+            lines.append(warn + f"Tinh chỉnh sysctl: {good}/{len(items)} khóa khớp — lệch: {shown}{more}")
+            lines.append("      → bấm 'Khắc phục nhanh' hoặc chạy: sudo bytwx-hardening-setup")
+
+    # 4) ClamAV DB
+    dbs = glob.glob(os.path.join(CLAM_DB_DIR, "*.cv[dd]"))
+    if not dbs:
+        if clamav_installed():
+            lines.append(warn + "ClamAV DB: chưa có — bấm 'Cập nhật DB virus' ở tab Quét virus")
+        else:
+            lines.append(bad + "ClamAV: chưa cài gói 'clamav'")
+    else:
+        age_days = int((time.time() - max(os.path.getmtime(f) for f in dbs)) // 86400)
+        if age_days <= 7:
+            lines.append(ok + f"ClamAV DB: cập nhật {db_updated_at()} ({age_days} ngày trước)")
+        else:
+            lines.append(warn + f"ClamAV DB: đã {age_days} ngày chưa cập nhật — chạy freshclam")
+
+    # 5) Lịch quét + real-time
+    sched_on = service_enabled(TIMER_UNIT)
+    lines.append((ok if sched_on else warn) +
+                 ("Lịch quét /home hằng tuần: ĐANG BẬT" if sched_on else
+                  "Lịch quét /home hằng tuần: đang tắt (bật ở tab Quét virus)"))
+    rt_on = onaccess_enabled()
+    lines.append((warn if rt_on else ok) +
+                 ("Real-time ClamAV: đang bật (clamd tốn ~300–400 MB RAM)" if rt_on else
+                  "Real-time ClamAV: tắt (tiết kiệm RAM — khuyến nghị cho máy ít RAM)"))
+
+    # 6) SSH server
+    if service_active("ssh") or service_active("sshd"):
+        lines.append(warn + "SSH server: ĐANG BẬT — kiểm tra cổng, khóa/mật khẩu và tường lửa")
+    else:
+        lines.append(ok + "SSH server: không chạy (máy bàn cá nhân không cần mở cổng 22)")
+
+    # 7) Cổng mạng nghe công khai
+    if shutil.which("ss"):
+        listening = _public_listen_ports()
+        if listening:
+            shown = ", ".join(listening[:6]) + (" …" if len(listening) > 6 else "")
+            lines.append(warn + f"Cổng TCP/UDP nghe trên mọi giao diện: {shown} (chi tiết: ss -tulpn)")
+        else:
+            lines.append(ok + "Không có cổng TCP/UDP nào nghe công khai trên mọi giao diện")
+    return lines
+
+
 def load_regexes(path: str) -> list[str]:
     try:
         with open(path, encoding="utf-8") as fh:
@@ -236,6 +401,7 @@ class SecurityApp(Gtk.Window):
         notebook.append_page(self._make_quarantine_tab(), Gtk.Label(label="Cách ly"))
         notebook.append_page(self._make_firewall_tab(), Gtk.Label(label="Tường lửa"))
         notebook.append_page(self._make_apparmor_tab(), Gtk.Label(label="AppArmor"))
+        notebook.append_page(self._make_audit_tab(), Gtk.Label(label="Kiểm tra"))
         self.connect("destroy", Gtk.main_quit)
         self.show_all()
 
@@ -792,7 +958,69 @@ class SecurityApp(Gtk.Window):
         self.lbl_aa.set_text(f"AppArmor: {'ĐANG BẬT' if on else 'ĐANG TẮT'} — {count} profile")
         self.txt_aa.get_buffer().set_text(detail)
 
+    # ---------- Tab 5: Kiểm tra bảo mật ----------
+
+    def _make_audit_tab(self) -> Gtk.Widget:
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10,
+                      border_width=12)
+        head = Gtk.Label(xalign=0, label=(
+            "Chẩn đoán nhanh tình trạng bảo mật. Mục có dấu ! hoặc ✗ nên xử lý ngay; "
+            "dấu ✓ là đang ổn."))
+        head.set_line_wrap(True)
+        box.pack_start(head, False, False, 0)
+
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.btn_audit = Gtk.Button(label="Chạy chẩn đoán bảo mật")
+        self.btn_audit.connect("clicked", lambda _b: self._refresh_audit())
+        self.btn_quickfix = Gtk.Button(label="Khắc phục nhanh (bật UFW + sysctl)")
+        self.btn_quickfix.connect("clicked", lambda _b: self._quick_fix())
+        row.pack_start(self.btn_audit, False, False, 0)
+        row.pack_start(self.btn_quickfix, False, False, 0)
+        box.pack_start(row, False, False, 0)
+
+        self.lbl_audit = Gtk.Label(xalign=0)
+        box.pack_start(self.lbl_audit, False, False, 0)
+
+        scroll = Gtk.ScrolledWindow()
+        scroll.set_vexpand(True)
+        self.txt_audit = Gtk.TextView(editable=False, wrap_mode=Gtk.WrapMode.WORD_CHAR)
+        self.txt_audit.set_monospace(True)
+        scroll.add(self.txt_audit)
+        box.pack_start(scroll, True, True, 0)
+
+        self._refresh_audit()
+        return box
+
+    def _refresh_audit(self):
+        lines = audit_lines()
+        issues = sum(1 for ln in lines if ln.lstrip().startswith(("!", "✗")))
+        self.lbl_audit.set_text(
+            "Không phát hiện vấn đề cần xử lý ✓" if issues == 0
+            else f"Có {issues} mục cần chú ý (xem danh sách bên dưới)")
+        self.txt_audit.get_buffer().set_text("\n".join(lines))
+        if hasattr(self, "lbl_fw"):
+            self._refresh_fw()
+        if hasattr(self, "lbl_hard"):
+            self.lbl_hard.set_text(
+                "Tinh chỉnh bảo mật sysctl: ĐÃ ÁP DỤNG (99-bytwx-security.conf)"
+                if os.path.isfile(SECURITY_SYSCTL) else
+                "Tinh chỉnh bảo mật sysctl: chưa áp dụng")
+
+    def _quick_fix(self):
+        """Một lần pkexec duy nhất: bật UFW mặc định (chặn vào/cho ra) + ghi sysctl bảo mật."""
+        script = ("ufw default deny incoming && ufw default allow outgoing && "
+                  "ufw --force enable && bytwx-hardening-setup")
+        rc, out = run_cmd(["pkexec", "bash", "-c", script], timeout=120)
+        self._refresh_audit()
+        buf = self.txt_audit.get_buffer()
+        buf.insert(buf.get_end_iter(), "\n\n=== Khắc phục nhanh ===\n" +
+                   (out or ("thành công" if rc == 0 else "thất bại")))
+        self._refresh_fw()
+
 
 if __name__ == "__main__":
+    if "--audit" in sys.argv[1:]:
+        print("\n".join(audit_lines()))
+        sys.exit(0)
     SecurityApp()
     Gtk.main()

@@ -1,3 +1,17 @@
+bytwx-security (0.4+bytwx1) adrien; urgency=medium
+
+  * BytwX 0.2: thêm tab "Kiểm tra" chẩn đoán bảo mật (UFW, AppArmor, mức khớp
+    sysctl, tuổi DB ClamAV, lịch quét, real-time, SSH, cổng nghe công khai)
+  * Nút "Khắc phục nhanh": bật UFW mặc định (deny incoming) + áp dụng sysctl
+    trong một lần pkexec
+  * Chế độ dòng lệnh: bytwx-security --audit (in chẩn đoán bảo mật)
+  * Tinh chỉnh sysctl bảo mật mở rộng: chống giả mạo nguồn (rp_filter/log_martians/
+    send_redirects cho all+default), tcp_rfc1337, icmp_echo_ignore_broadcasts,
+    icmp_ignore_bogus_error_responses, ASLR đầy đủ, fs.suid_dumpable=0
+  * Cập nhật mô tả gói + Recommends iproute2 cho lệnh ss
+
+ -- Bytw <duonghoangkkirru138dz@gmail.com>  Wed, 23 Dec 2026 11:30:00 +0000
+
 bytwx-security (0.3+bytwx1) adrien; urgency=medium
 
   * BytwX 0.2: nút "Cập nhật DB virus" (freshclam) + cảnh báo khi chưa có DB

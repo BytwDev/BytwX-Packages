@@ -1,3 +1,11 @@
+bytwx-firstboot (0.2+bytwx1) adrien; urgency=medium
+
+  * BytwX 0.2: thiết lập tiếng Việt đầy đủ hơn — ghi /etc/default/locale,
+    /etc/environment (LANG, LANGUAGE, TZ Asia/Ho_Chi_Minh, biến bộ gõ fcitx5),
+    và ~/.config/fcitx5/config (Ctrl+Space / Super+Space, bật sẵn Unikey)
+
+ -- Bytw <duonghoangkkirru138dz@gmail.com>  Wed, 23 Dec 2026 11:40:00 +0000
+
 bytwx-firstboot (0.1+bytwx1) adrien; urgency=medium
 
   * Bản đầu tiên: màn hình chào 1 lần sau khi cài — tiếng Việt + fcitx5-unikey,
