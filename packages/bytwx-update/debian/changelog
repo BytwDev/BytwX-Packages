@@ -1,3 +1,11 @@
+bytwx-update (1.2+bytwx1) bytwx; urgency=medium
+
+  * BytwX Update 1.2: bang ban sua loi BX0100x gon kieu Microsoft Update Catalog, doc tu update-manifest.json
+  * Nhat ky cap nhat & lich su APT thu gon mac dinh (bam de mo); bo Notebook cu
+  * Kiem tra phien ban theo tung goi trong manifest.packages[] (dong cap nhat lon v0.1)
+
+ -- Bytw <duonghoangkkirru138dz@gmail.com>  Thu, 24 Dec 2026 10:00:00 +0700
+
 bytwx-update (1.1+bytwx1) bytwx; urgency=medium
 
   * nhac tu dong tao moc BytwX Restore truoc update lon (qua 7 ngay chua co moc); banner kernel loi di kem nut Mo BytwX Restore; empty state cai Timeshift; bo qua CSS toi khi theme sang

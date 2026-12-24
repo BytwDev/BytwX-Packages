@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # language: Python 3 (PyGObject GTK3) · file: BytwX-Tools/bytwx-update/bytwx-update
-# BytwX Update 1.1 — trung tâm cập nhật HỢP NHẤT của BytwX (thay cho mintupdate):
+# BytwX Update 1.2 — trung tâm cập nhật HỢP NHẤT của BytwX (thay cho mintupdate):
 #   - Gói BytwX tự build : lấy GitHub Release mới nhất của BytwDev/BytwX-Packages,
 #                          BẮT BUỘC xác minh SHA256SUMS trước khi cài, giữ apt-mark hold.
 #   - APT                : apt-get update + apt-get -y upgrade (tôn trọng gói hold).
@@ -11,6 +11,10 @@
 # 1.1: nhắc tự động tạo mốc BytwX Restore trước update lớn (nếu quá 7 ngày chưa có mốc),
 #      banner kernel/thư viện lõi kèm hướng dẫn khôi phục + nút BytwX Restore, nút mở Restore,
 #      empty state cài Timeshift khi chưa có.
+# 1.2: giao diện Fluent Dark kiểu Windows 11; bảng "Bản sửa lỗi BX0100x" gọn kiểu Microsoft Update
+#      Catalog (Mã · Tiêu đề · Sản phẩm · Phân loại · Ngày · Dung lượng) đọc từ update-manifest.json;
+#      nhật ký cập nhật THU GỌN mặc định (bấm để mở); kiểm tra phiên bản theo danh sách packages[]
+#      trong manifest (mỗi gói một phiên bản riêng trong cùng dòng v0.1).
 # Chạy nền: bytwx-update --check [--notify]  (systemd user timer bytwx-update-check.timer gọi mỗi ngày).
 # Quyền root chỉ qua pkexec; app không chạy sudo.
 import datetime
@@ -36,25 +40,36 @@ HOLD_PKGS = ("bytwx-center", "bytwx-clean", "bytwx-firstboot", "bytwx-info",
              "bytwx-security", "bytwx-update", "mintwelcome")
 
 APP_CSS = b"""
-window, dialog, notebook, notebook > stack, box { background-color: #17181c; color: #e6e6e6; }
-label { color: #e6e6e6; }
-button { background-image: none; background-color: #24262c; color: #e6e6e6;
-         border: 1px solid #3a3d46; border-radius: 6px; padding: 6px 14px; box-shadow: none; }
-button:hover { background-color: #2f323a; border-color: #5a5e69; }
-button:disabled { color: #6b6e76; background-color: #1d1f23; }
-button.suggested-action { background-color: #2f6feb; border-color: #4c8dff; color: #ffffff; }
-button.suggested-action:hover { background-color: #3b7bf5; }
-.card { background-color: #1e2026; border: 1px solid #2f323a; border-radius: 10px; padding: 14px; }
-.dim { color: #a8abb3; }
-.ok { color: #7ee787; }
-.warn { color: #f2cc60; }
-.err { color: #ff8a90; }
-.title { font-size: 20px; font-weight: bold; }
-progressbar trough { background-color: #101115; border-radius: 4px; min-height: 8px; }
-progressbar progress { background-color: #4c8dff; border-radius: 4px; min-height: 8px; }
-textview, textview text { background-color: #101115; color: #d7d9de; caret-color: #ffffff; }
-scrolledwindow { border: 1px solid #2b2d34; border-radius: 4px; }
-checkbutton { color: #e6e6e6; }
+window, dialog { background-color: #202020; color: #f3f3f3; }
+box, notebook, notebook > stack { background-color: transparent; }
+label { color: #f3f3f3; }
+button { background-image: none; background-color: #2b2b2b; color: #f3f3f3;
+         border: 1px solid rgba(255,255,255,0.08); border-radius: 6px; padding: 6px 14px;
+         box-shadow: none; text-shadow: none; }
+button:hover { background-color: #323232; }
+button:disabled { color: #7a7a7a; background-color: #262626; }
+button.suggested-action { background-color: #60cdff; border-color: #60cdff; color: #062433; font-weight: 600; }
+button.suggested-action label { color: #062433; }
+button.suggested-action:hover { background-color: #7ad6ff; }
+.card { background-color: #2b2b2b; border: 1px solid rgba(255,255,255,0.065); border-radius: 9px; padding: 14px; }
+.dim { color: #a6a6a6; }
+.ok { color: #6ccb5f; font-weight: 600; }
+.warn { color: #f0c36b; font-weight: 600; }
+.err { color: #ff7b72; font-weight: 600; }
+.title { font-size: 20px; font-weight: bold; color: #f3f3f3; }
+.section { font-weight: 600; color: #f3f3f3; }
+progressbar trough { background-color: #1c1c1c; border-radius: 4px; min-height: 8px; }
+progressbar progress { background-color: #60cdff; border-radius: 4px; min-height: 8px; }
+textview, textview text { background-color: #1c1c1c; color: #d7d9de; caret-color: #ffffff; }
+textview.bx-log { font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace; font-size: 9pt; }
+scrolledwindow { border: 1px solid rgba(255,255,255,0.065); border-radius: 6px; }
+expander > title { color: #a6a6a6; }
+checkbutton { color: #f3f3f3; }
+treeview.view { background-color: #2b2b2b; color: #f3f3f3; }
+treeview.view:selected { background-color: rgba(96,205,255,0.14); color: #f3f3f3; }
+treeview.view header button { background-color: #1c1c1c; color: #a6a6a6; border-radius: 0;
+                              border: none; border-bottom: 1px solid rgba(255,255,255,0.065);
+                              padding: 4px 8px; font-weight: 600; }
 """
 
 
@@ -133,7 +148,7 @@ def flatpak_updates():
 def fetch_github_release(timeout=25):
     """Trả về dict {tag, assets: [{name,url,size}], manifest(optional)} hoặc raise."""
     req = urllib.request.Request(RELEASES_API, headers={
-        "User-Agent": "BytwX-Update/1.0", "Accept": "application/vnd.github+json"})
+        "User-Agent": "BytwX-Update/1.2", "Accept": "application/vnd.github+json"})
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         data = json.load(resp)
     if not isinstance(data, dict) or "assets" not in data:
@@ -189,6 +204,33 @@ def check_bytwx_packages(info):
         return False, "Release mới nhất chưa có gói .deb"
     tag = info.get("tag") or "?"
     man = info.get("manifest") or {}
+    # Dòng cập nhật lớn (vd v0.1) gom nhiều bản sửa lỗi BX0100x; mỗi gói có phiên bản riêng
+    # trong manifest.packages[]. So từng gói với bản đang cài (không so theo một version chung).
+    man_pkgs = man.get("packages") if isinstance(man.get("packages"), list) else []
+    if man_pkgs:
+        newer: list[str] = []
+        compared = 0
+        for pkg in man_pkgs:
+            if not isinstance(pkg, dict):
+                continue
+            name = str(pkg.get("name") or "").strip()
+            ver = str(pkg.get("version") or "").strip()
+            if not name or not ver:
+                continue
+            if not any(a["name"].startswith(name + "_") for a in info["deb"]):
+                continue
+            compared += 1
+            cur = installed_version(name)
+            if compare_versions(cur, ver):
+                newer.append(f"{name} {cur or '(chưa cài)'} → {ver}")
+        if newer:
+            shown = "; ".join(newer[:4])
+            more = f" … (+{len(newer) - 4})" if len(newer) > 4 else ""
+            line = str(man.get("line") or tag)
+            return True, f"Dòng {line}: {shown}{more}"
+        if compared:
+            line = str(man.get("line") or tag)
+            return False, f"Dòng {line} — mọi gói BytwX đã là bản mới nhất"
     remote_ver = str(man.get("version") or "").strip()
     if remote_ver:
         for pkg in HOLD_PKGS:
@@ -196,7 +238,7 @@ def check_bytwx_packages(info):
             if has:
                 cur = installed_version(pkg)
                 if compare_versions(cur, remote_ver):
-                    return True, f"Release {tag} có bản {remote_ver} (đang cài {cur or 'chưa có'})"
+                    return True, f"Release {tag} có bản {remote_ver} (đang cài {cur or 'chưa cài'})"
         return False, f"Release {tag} — đã là bản mới nhất"
     # Không có manifest: so version từng gói (lấy từ tên file .deb) với bản đang cài
     newer: list[str] = []
@@ -334,8 +376,8 @@ def launch_gui():
     class UpdateApp(Gtk.Window):
         def __init__(self):
             super().__init__(title=f"BytwX Update — {os.uname().nodename if hasattr(os, 'uname') else ''}".strip(" —"))
-            self.set_default_size(900, 680)
-            self.set_border_width(14)
+            self.set_default_size(980, 760)
+            self.set_border_width(16)
             self.busy = False
             self.release_info = None
             self.counts = {"bytwx": (False, "chưa kiểm tra"), "apt": (0, "chưa kiểm tra"),
@@ -452,24 +494,68 @@ def launch_gui():
                 grid.attach(btn, 2, i, 1, 1)
             outer.pack_start(grid, False, False, 0)
 
-            # Tiến độ + log + lịch sử
+            # Bảng bản sửa lỗi BX0100x — gọn kiểu Microsoft Update Catalog
+            fx_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+            fx_card.get_style_context().add_class("card")
+            fx_hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+            fx_title = Gtk.Label(xalign=0, label="Bản sửa lỗi trong dòng cập nhật")
+            fx_title.get_style_context().add_class("section")
+            fx_hdr.pack_start(fx_title, False, False, 0)
+            self.lbl_fixes = Gtk.Label(xalign=1, label="Bấm 'Kiểm tra cập nhật' để tải danh sách.")
+            self.lbl_fixes.get_style_context().add_class("dim")
+            fx_hdr.pack_end(self.lbl_fixes, True, True, 0)
+            fx_card.pack_start(fx_hdr, False, False, 0)
+
+            # (mã, tiêu đề, sản phẩm, phân loại, ngày, dung lượng)
+            self.fixes_store = Gtk.ListStore(str, str, str, str, str, str)
+            self.tv_fixes = Gtk.TreeView(model=self.fixes_store)
+            for idx, (col_title, min_w, expand, ellip) in enumerate((
+                    ("Mã", 82, False, False),
+                    ("Tiêu đề", 300, True, True),
+                    ("Sản phẩm", 150, False, True),
+                    ("Phân loại", 110, False, False),
+                    ("Ngày", 92, False, False),
+                    ("Dung lượng", 86, False, False))):
+                rend = Gtk.CellRendererText()
+                rend.set_property("ypad", 3)
+                if ellip:
+                    rend.set_property("ellipsize", 3)
+                col = Gtk.TreeViewColumn(col_title, rend, text=idx)
+                col.set_min_width(min_w)
+                col.set_resizable(True)
+                col.set_expand(expand)
+                self.tv_fixes.append_column(col)
+            fx_scroll = Gtk.ScrolledWindow()
+            fx_scroll.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
+            fx_scroll.set_min_content_height(132)
+            fx_scroll.set_max_content_height(190)
+            fx_scroll.add(self.tv_fixes)
+            fx_card.pack_start(fx_scroll, False, False, 0)
+            outer.pack_start(fx_card, False, False, 0)
+
+            # Tiến độ + nhật ký THU GỌN mặc định
             self.progress = Gtk.ProgressBar()
             self.progress.set_show_text(True)
             self.progress.set_text("Sẵn sàng")
             outer.pack_start(self.progress, False, False, 0)
 
-            nb = Gtk.Notebook()
-            nb.set_vexpand(True)
+            self.exp_log = Gtk.Expander(label="Nhật ký cập nhật (bấm để mở)")
+            self.exp_log.set_expanded(False)
             self.tv_log = self._make_textview("Nhật ký cập nhật sẽ hiện ở đây.\n"
                                               "Thứ tự khi bấm 'Cập nhật tất cả': snapshot Timeshift (nếu chọn) → "
                                               "BytwX Packages → APT → Flatpak → Firmware/ClamAV.\n")
-            nb.append_page(self._scrolled(self.tv_log), Gtk.Label(label="Nhật ký"))
+            log_scroll = self._scrolled(self.tv_log)
+            log_scroll.set_min_content_height(210)
+            self.exp_log.add(log_scroll)
+            outer.pack_start(self.exp_log, True, True, 0)
+
+            self.exp_hist = Gtk.Expander(label="Lịch sử APT (bấm để mở)")
+            self.exp_hist.set_expanded(False)
             self.tv_hist = self._make_textview("")
-            nb.append_page(self._scrolled(self.tv_hist), Gtk.Label(label="Lịch sử APT"))
-            self.tv_info = self._make_textview("")
-            nb.append_page(self._scrolled(self.tv_info), Gtk.Label(label="Thông tin"))
-            self.nb = nb
-            outer.pack_start(nb, True, True, 0)
+            hist_scroll = self._scrolled(self.tv_hist)
+            hist_scroll.set_min_content_height(170)
+            self.exp_hist.add(hist_scroll)
+            outer.pack_start(self.exp_hist, False, False, 0)
 
             # Hàng nút phụ
             bottom = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
@@ -493,6 +579,7 @@ def launch_gui():
             tv = Gtk.TextView(editable=False, cursor_visible=False,
                               wrap_mode=Gtk.WrapMode.WORD_CHAR)
             tv.set_monospace(True)
+            tv.get_style_context().add_class("bx-log")
             tv.get_buffer().set_text(text)
             return tv
 
@@ -574,7 +661,7 @@ def launch_gui():
             self._refresh_header()
 
         def _load_history(self):
-            self.nb.set_current_page(1)
+            self.exp_hist.set_expanded(True)
             try:
                 with open("/var/log/apt/history.log", encoding="utf-8", errors="replace") as fh:
                     lines = fh.readlines()
@@ -592,7 +679,7 @@ def launch_gui():
                 self.lbl_status.set_text("Đang tạm ẩn cập nhật — bấm 'Bỏ tạm ẩn' trước khi kiểm tra.")
                 return
             self._lock(True)
-            self.nb.set_current_page(0)
+            self.exp_log.set_expanded(False)
             self.set_progress(0.0, "Đang kiểm tra…")
             self.lbl_status.set_text("Đang kiểm tra GitHub Release, APT, Flatpak…")
             self.tv_log.get_buffer().set_text("")
@@ -642,10 +729,41 @@ def launch_gui():
                 "",
                 "APT có thể nâng cấp:",
             ] + (apt_lines[:60] or ["  (không có)"]) + ["", "Flatpak có bản mới:"] + (fp_lines[:60] or ["  (không có)"])
-            self.tv_info.get_buffer().set_text("\n".join(info_lines))
+            self.tv_log.get_buffer().set_text("\n".join(info_lines))
+            self._fill_fixes((self.release_info or {}).get("manifest"))
             self.set_progress(1.0, "Kiểm tra xong")
             self._lock(False)
             self._refresh_header()
+
+        def _fill_fixes(self, manifest):
+            """Đổ bảng BX0100x từ manifest.fixes (nếu release có update-manifest.json)."""
+            self.fixes_store.clear()
+            if not isinstance(manifest, dict):
+                self.lbl_fixes.set_text("Chưa có update-manifest.json trong bản phát hành.")
+                return
+            fixes = manifest.get("fixes") if isinstance(manifest.get("fixes"), list) else []
+            line = str(manifest.get("line") or manifest.get("tag") or "")
+            shown = 0
+            for fx in fixes:
+                if not isinstance(fx, dict):
+                    continue
+                pkgs = fx.get("packages") if isinstance(fx.get("packages"), list) else []
+                pnames = ", ".join(str(p.get("name") or "") for p in pkgs
+                                   if isinstance(p, dict) and p.get("name"))
+                product = str(fx.get("product") or pnames)
+                self.fixes_store.append([
+                    str(fx.get("id") or ""),
+                    str(fx.get("title") or ""),
+                    product,
+                    str(fx.get("classification") or ""),
+                    str(fx.get("date") or ""),
+                    str(fx.get("size") or ""),
+                ])
+                shown += 1
+            if shown:
+                self.lbl_fixes.set_text(f"Dòng {line}: {shown} bản sửa lỗi" if line else f"{shown} bản sửa lỗi")
+            else:
+                self.lbl_fixes.set_text("Bản phát hành này chưa có danh sách bản sửa lỗi.")
 
         def _check_failed(self, msg):
             self.lbl_status.set_text("Lỗi kiểm tra: " + msg)
@@ -670,7 +788,7 @@ def launch_gui():
                                          args=(only,), daemon=True).start()
                         return
             self._lock(True)
-            self.nb.set_current_page(0)
+            self.exp_log.set_expanded(False)
             self.tv_log.get_buffer().set_text("")
             self.set_progress(0.0, "Chuẩn bị…")
             if only is None:
@@ -750,7 +868,7 @@ def launch_gui():
 
         def _on_install_timeshift(self, _btn):
             self._lock(True)
-            self.nb.set_current_page(0)
+            self.exp_log.set_expanded(False)
             self.set_progress(0.3, "Đang cài Timeshift…")
             threading.Thread(target=self._install_timeshift_worker, daemon=True).start()
 
@@ -939,7 +1057,7 @@ def main():
     if "--check" in args:
         return cli_check(notify="--notify" in args)
     if "--help" in args or "-h" in args:
-        print("BytwX Update 1.0\n"
+        print("BytwX Update 1.2\n"
               "  bytwx-update               mở giao diện cập nhật hợp nhất\n"
               "  bytwx-update --check       kiểm tra nhanh (dùng cho systemd timer)\n"
               "  bytwx-update --check --notify  kiểm tra + báo bằng notify-send nếu có bản mới")

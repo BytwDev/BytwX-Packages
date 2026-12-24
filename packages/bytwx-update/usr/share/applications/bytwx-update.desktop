@@ -1,13 +1,13 @@
 [Desktop Entry]
-Version=1.0
 Type=Application
-Name=BytwX Update
-Name[vi]=BytwX Update
-Comment=Cập nhật hợp nhất: gói BytwX, APT, Flatpak, firmware & ClamAV
-Comment[vi]=Cập nhật hợp nhất: gói BytwX, APT, Flatpak, firmware & ClamAV
+Version=1.0
+Name=Cập nhật BytwX
+Name[en]=BytwX Update
+Comment=Cập nhật hợp nhất: gói BytwX, APT, Flatpak, phần mềm cơ sở và ClamAV
 Exec=bytwx-update
-Icon=bytwx-logo
-StartupNotify=true
+Icon=system-software-update
 Terminal=false
+NoDisplay=true
 Categories=System;Settings;
-Keywords=update;upgrade;nâng cấp;cập nhật;
+Keywords=bytwx;cập nhật;update;nâng cấp;nâng cấp hệ thống;
+StartupNotify=true

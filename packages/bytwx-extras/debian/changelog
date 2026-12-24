@@ -1,3 +1,9 @@
+bytwx-extras (1.0.1+bytwx2) bytwx; urgency=medium
+
+  * Cap nhat 7 file .desktop: ten tieng Viet, icon Fluent rieng; an khoi menu 3 tien ich con (boost/focus/spotlight), hien QR Wi-Fi
+
+ -- Bytw <duonghoangkkirru138dz@gmail.com>  Thu, 24 Dec 2026 10:00:00 +0700
+
 bytwx-extras (1.0.1+bytwx1) bytwx; urgency=medium
 
   * sua loi: boost luu/khoi phuc dung preset hieu ung truoc-sau khi bat (truoc day bi mat preset); nightlight --auto khong ghi de lua chon thu cong (manual); clipboard co duong da cho daemon xfce4-clipman; thunar-actions scan dung script tam (duong dan co khoang trang); notify-watch khong bao nham khi chua cai timeshift

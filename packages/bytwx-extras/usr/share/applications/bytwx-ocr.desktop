@@ -2,9 +2,9 @@
 Version=1.0
 Type=Application
 Name=Lấy chữ từ màn hình (OCR)
-Comment=Chọn vùng màn hình, tự copy chữ vào clipboard (tiếng Việt/Anh)
+Comment=Chọn vùng màn hình, tự sao chép chữ vào bộ nhớ tạm (tiếng Việt/Anh)
 Exec=bytwx-ocr
-Icon=bytwx-logo
+Icon=edit-find
 Terminal=false
 Categories=Utility;Graphics;
-Keywords=ocr;chữ;ảnh;copy;
+Keywords=ocr;chữ;ảnh;chụp;copy;

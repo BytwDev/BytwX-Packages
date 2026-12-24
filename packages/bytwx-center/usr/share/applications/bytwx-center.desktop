@@ -1,14 +1,15 @@
 [Desktop Entry]
 Type=Application
 Version=1.0
-Name=BytwX Center
-GenericName=System Center
-Comment=Thiết bị, gói việc làm, cập nhật, dịch vụ, khôi phục và trạng thái hệ thống BytwX
-Comment[vi]=Trung tâm vận hành BytwX: thiết bị, gói việc làm, cập nhật, khôi phục, hệ thống
+Name=Cài đặt BytwX
+Name[en]=BytwX Settings
+GenericName=BytwX Settings
+GenericName[en]=BytwX Settings
+Comment=Cài đặt toàn bộ BytwX: hệ thống, giao diện, ứng dụng, dọn dẹp, cập nhật, an toàn & khôi phục, mạng & tiện ích
+Comment[en]=BytwX Settings: system, appearance, apps, storage, updates, safety, network & tools
 Exec=bytwx-center
-Icon=bytwx-logo
+Icon=bytwx-logo-white
 Terminal=false
-Categories=System;X-XFCE;Utility;
-Keywords=bytwx;thiáº¿t bá»‹;cáº­p nháº­t;khĂ´i phá»¥c;timeshift;zram;network;
+Categories=Settings;System;X-XFCE-SettingsDialog;
+Keywords=bytwx;cài đặt;settings;hệ thống;giao diện;cập nhật;khôi phục;an toàn;mạng;
 StartupNotify=true
-

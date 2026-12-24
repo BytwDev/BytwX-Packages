@@ -1,10 +1,11 @@
 [Desktop Entry]
 Version=1.0
 Type=Application
-Name=Chế độ Game (Hiệu năng)
-Comment=Bật/tắt chế độ Game: hiệu năng cao, tắt hiệu ứng, không làm phiền
+Name=Chế độ Chơi game (Hiệu năng)
+Comment=Bật/tắt chế độ Chơi game: hiệu năng cao, tắt hiệu ứng, không làm phiền
 Exec=bytwx-boost toggle
 Icon=applications-games
 Terminal=false
 NoDisplay=true
 Categories=Utility;
+Keywords=game;chơi game;hiệu năng;

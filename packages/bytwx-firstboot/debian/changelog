@@ -1,3 +1,9 @@
+bytwx-firstboot (0.4+bytwx2) bytwx; urgency=medium
+
+  * Cap nhat file .desktop: ten tieng Viet, icon Fluent rieng
+
+ -- Bytw <duonghoangkkirru138dz@gmail.com>  Thu, 24 Dec 2026 10:00:00 +0700
+
 bytwx-firstboot (0.4+bytwx1) bytwx; urgency=medium
 
   * chon preset hieu ung (Tu dong / Muot / Kinh mo / Nhe) — auto phat hien may ao bang systemd-detect-virt; log 0.4

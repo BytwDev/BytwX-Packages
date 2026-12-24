@@ -4,9 +4,11 @@
 #   security — gitleaks quét secret/token + bandit quét Python (báo cáo)
 #   detect   — chọn gói cần build + kiểm tra sync Tools -> Packages
 #   build    — dpkg-buildpackage gói có thay đổi; .deb lên Artifact
-#   release  — đẩy tag v* => .deb + SHA256SUMS + NỘI DUNG releases/<tag>.md lên GitHub Release
-#              (THIẾU releases/<tag>.md => FAIL — quy ước Release Notes theo mục
+#   release  — đẩy tag v* => .deb + SHA256SUMS + update-manifest.json + NỘI DUNG releases/<tag>.md
+#              lên GitHub Release (THIẾU releases/<tag>.md => FAIL — quy ước Release Notes theo mục
 #              [Highlight] [Add] [Change] [Fix] [Remove], xem releases/README.md)
+#              Dòng cập nhật lớn (vd tag v0.1) có releases/<tag>.fixes.json (BX01001, BX01002…)
+#              => scripts/gen-update-manifest.py sinh update-manifest.json kèm Release.
 # Chạy thủ công (workflow_dispatch) => build toàn bộ gói có debian/control.
 
 name: Build .deb packages
@@ -246,6 +248,21 @@ jobs:
           sha256sum *.deb | LC_ALL=C sort -k2 > SHA256SUMS
           cat SHA256SUMS
 
+      - name: Tạo update-manifest.json (dòng cập nhật lớn v0.1 — bản sửa lỗi BX0100x)
+        # Nếu có releases/<tag>.fixes.json: sinh manifest từ .deb vừa build + SHA256SUMS.
+        # Sai lệch (thiếu gói, thiếu checksum, trùng mã) => THOÁT 1, dừng Release.
+        run: |
+          set -euo pipefail
+          TAG="${{ github.ref_name }}"
+          FIXES="releases/${TAG}.fixes.json"
+          if [ -f "$FIXES" ]; then
+            python3 scripts/gen-update-manifest.py --tag "$TAG" --out out \
+              --fixes "$FIXES" --dest out/update-manifest.json
+            cat out/update-manifest.json
+          else
+            echo "::notice::Không có $FIXES — Release này không kèm update-manifest.json."
+          fi
+
       - name: Đẩy lên GitHub Releases (kèm nội dung Release Notes)
         env:
           GH_TOKEN: ${{ github.token }}
@@ -253,6 +270,7 @@ jobs:
         run: |
           TAG="${{ github.ref_name }}"
           ASSETS=(out/*.deb out/SHA256SUMS)
+          [ -f out/update-manifest.json ] && ASSETS+=(out/update-manifest.json)
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "${ASSETS[@]}" --clobber
             gh release edit "$TAG" --notes-file release-notes.md

@@ -1,11 +1,13 @@
 [Desktop Entry]
-Version=1.0
 Type=Application
-Name=BytwX Profile
-Comment=Sao lưu & khôi phục cấu hình cá nhân (giao diện, phím tắt, taskbar, danh sách app) ra 1 file .tar.gz
+Version=1.0
+Name=Sao lưu hồ sơ BytwX
+Name[en]=BytwX Profile
+Comment=Sao lưu và khôi phục cấu hình cá nhân (giao diện, phím tắt, taskbar, danh sách ứng dụng) ra một tệp .tar.gz
 Exec=bytwx-profile
-Icon=bytwx-logo
-StartupNotify=true
+Icon=document-save-as
 Terminal=false
+NoDisplay=true
 Categories=System;Utility;
-Keywords=profile;sao lưu;khôi phục;backup;restore;
+Keywords=bytwx;hồ sơ;profile;sao lưu;khôi phục;
+StartupNotify=true

@@ -1,13 +1,14 @@
 [Desktop Entry]
 Type=Application
 Version=1.0
-Name=BytwX Info
-GenericName=System Information
-Comment=Thông tin hệ thống trong terminal: logo BytwX, kernel, RAM, zram, CPU, ổ đĩa, uptime
-Comment[vi]=Thông tin hệ thống: logo BytwX, kernel, RAM, zram, CPU, ổ đĩa, uptime
+Name=Thông tin hệ thống BytwX
+Name[en]=BytwX Info
+GenericName=Thông tin hệ thống
+Comment=Thông tin hệ thống trong terminal: logo BytwX, nhân Linux, RAM, zram, CPU, ổ đĩa, thời gian hoạt động
 Exec=bytwx-info --pause
-Icon=bytwx-logo
+Icon=help-about
 Terminal=true
+NoDisplay=true
 Categories=System;Utility;X-XFCE;
-Keywords=bytwx;info;system;about;thông tin;hệ thống;
+Keywords=bytwx;thông tin hệ thống;info;about;
 StartupNotify=false

@@ -1,0 +1,56 @@
+{
+  "line": "v0.1",
+  "version": "0.1",
+  "note": "Danh sách bản sửa lỗi của dòng phát hành lớn v0.1 (BytwX Packages). CI đọc file này khi đẩy tag v0.1 để sinh update-manifest.json cùng Release; mỗi lần bổ sung bản sửa lỗi mới thì thêm mục BX0100x tiếp theo rồi đẩy lại tag v0.1.",
+  "fixes": [
+    {
+      "id": "BX01001",
+      "title": "BytwX Settings 0.5: sidebar + ô tìm kiếm + 8 trang thẻ cài đặt kiểu Windows 11 (Trang chủ, Hệ thống, Cá nhân hóa, Ứng dụng, Dọn dẹp & Ổ cứng, Cập nhật, An toàn & Khôi phục, Mạng & Tiện ích)",
+      "product": "BytwX Settings",
+      "classification": "Giao diện",
+      "date": "2026-12-24",
+      "packages": ["bytwx-center"]
+    },
+    {
+      "id": "BX01002",
+      "title": "BytwX Update 1.2: bảng bản sửa lỗi BX0100x kiểu Microsoft Update Catalog, nhật ký cập nhật & lịch sử APT thu gọn mặc định, kiểm tra phiên bản từng gói theo update-manifest.json",
+      "product": "BytwX Update",
+      "classification": "Cập nhật",
+      "date": "2026-12-24",
+      "packages": ["bytwx-update"]
+    },
+    {
+      "id": "BX01003",
+      "title": "Biểu tượng & tên tiếng Việt cho toàn bộ ứng dụng BytwX: icon Fluent riêng, 9 tiện ích con ẩn khỏi menu, hiện nhanh OCR / Quyền riêng tư / Phím tắt / QR Wi-Fi",
+      "product": "Ứng dụng BytwX",
+      "classification": "Giao diện",
+      "date": "2026-12-24",
+      "packages": ["bytwx-clean", "bytwx-doctor", "bytwx-extras", "bytwx-firstboot", "bytwx-info",
+                  "bytwx-profile", "bytwx-restore", "bytwx-security", "bytwx-startup", "bytwx-uninstaller"]
+    },
+    {
+      "id": "BX01004",
+      "title": "Thông báo dễ hiểu thay cho log kỹ thuật: dữ liệu ClamAV chưa tải, SMART trên máy ảo, ẩn dịch vụ grub-* báo lỗi trên Live USB; nhật ký chỉ mở khi cần",
+      "product": "BytwX Settings",
+      "classification": "Lỗi",
+      "date": "2026-12-24",
+      "packages": ["bytwx-center"]
+    },
+    {
+      "id": "BX01005",
+      "title": "Sửa khay & launcher: dùng file .desktop thật thay tên cũ, không còn ô trống trên taskbar, giữ nguyên biểu tượng khi đổi bố cục",
+      "product": "BytwX Desktop",
+      "classification": "Lỗi",
+      "date": "2026-12-24",
+      "packages": []
+    },
+    {
+      "id": "BX01006",
+      "title": "Sửa khởi động & hiển thị: ưu tiên theme Plymouth BytwX với logo trắng trên nền tối, con trỏ chuột thống nhất, bảng màu Fluent Dark cho toàn hệ thống",
+      "product": "BytwX OS",
+      "classification": "Lỗi",
+      "date": "2026-12-24",
+      "packages": []
+    }
+  ]
+}

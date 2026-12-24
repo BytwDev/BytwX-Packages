@@ -1,11 +1,13 @@
 [Desktop Entry]
-Version=1.0
 Type=Application
-Name=BytwX Uninstaller
-Comment=Gỡ app sạch rác: gỡ gói + dọn cấu hình/cache còn sót, sắp theo dung lượng để giải phóng ổ
+Version=1.0
+Name=Gỡ ứng dụng BytwX
+Name[en]=BytwX Uninstaller
+Comment=Gỡ ứng dụng sạch sẽ: xóa gói kèm cấu hình và bộ nhớ đệm còn sót, sắp theo dung lượng để giải phóng ổ đĩa
 Exec=bytwx-uninstaller
-Icon=bytwx-logo
-StartupNotify=true
+Icon=edit-delete
 Terminal=false
+NoDisplay=true
 Categories=System;Utility;
-Keywords=uninstaller;gỡ;gỡ bỏ;dọn;dung lượng;
+Keywords=bytwx;gỡ;gỡ bỏ;uninstall;dung lượng;
+StartupNotify=true

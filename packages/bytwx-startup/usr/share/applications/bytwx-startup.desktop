@@ -1,11 +1,13 @@
 [Desktop Entry]
-Version=1.0
 Type=Application
-Name=BytwX Startup
-Comment=Quản lý app/dịch vụ tự chạy kèm nhãn mức độ (Nhẹ/Trung bình/Nặng) và RAM
+Version=1.0
+Name=Ứng dụng khởi động BytwX
+Name[en]=BytwX Startup
+Comment=Quản lý ứng dụng và dịch vụ tự chạy cùng nhân mặc định (Nhẹ/Trung bình/Nặng) và RAM
 Exec=bytwx-startup
-Icon=bytwx-logo
-StartupNotify=true
+Icon=system-run
 Terminal=false
+NoDisplay=true
 Categories=System;Settings;
-Keywords=startup;khởi động;autostart;dịch vụ;ram;
+Keywords=bytwx;khởi động;startup;tự chạy;autostart;dịch vụ;
+StartupNotify=true

@@ -2,7 +2,7 @@
 Version=1.0
 Type=Application
 Name=Quyền riêng tư BytwX
-Comment=Công tắc nhanh Micro / Camera / Bluetooth
+Comment=Công tắc nhanh Micrô / Camera / Bluetooth
 Exec=bytwx-privacy
 Icon=preferences-system-privacy
 Terminal=false

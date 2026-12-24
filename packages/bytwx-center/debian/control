@@ -24,11 +24,10 @@ Recommends: timeshift,
             smartmontools,
             lm-sensors,
             bytwx-update | flatpak
-Description: BytwX Center — trung tâm vận hành (thiết bị, gói việc làm, cài nhanh, cập nhật, dịch vụ, khôi phục, hệ thống)
- Ứng dụng GTK3 gom 7 tab: Thiết bị (âm thanh, WiFi, Bluetooth, driver, đổi bố cục
- taskbar Win11/Docklike/Truyền thống, bật/tắt hiệu ứng picom), Gói việc làm
- (bytwx-bundles: Dev, Đồ họa & Ảnh, Sáng tạo & Văn phòng cài một chạm), Cài nhanh
- (app phổ biến qua APT/Flatpak, giữ ISO nhẹ), Cập nhật (mở BytwX Update + công cụ
- APT dự phòng, gói BytwX đang hold, freshclam), Dịch vụ nền (bật/tắt để tiết kiệm RAM),
- Khôi phục (Timeshift), Hệ thống (zram, sysctl, GPU, sức khỏe SSD/NVMe, nhiệt độ,
- dịch vụ then chốt, dịch vụ lỗi).
+Description: BytwX Settings — trung tâm cài đặt hợp nhất (giao diện Fluent Dark kiểu Windows 11)
+ Ứng dụng GTK3 với sidebar, ô tìm kiếm và 8 trang thẻ cài đặt: Trang chủ, Hệ thống,
+ Cá nhân hóa (bố cục taskbar, hiệu ứng, sáng/tối, phím tắt), Ứng dụng (gói việc làm
+ bytwx-bundles + cài nhanh APT/Flatpak), Dọn dẹp & Ổ cứng (bytwx-clean, SMART, dung
+ lượng), Cập nhật (mở bytwx-update, APT, hold, ClamAV), An toàn & Khôi phục (UFW,
+ AppArmor, Timeshift, sửa lỗi gói), Mạng & Tiện ích (Wi-Fi, Bluetooth, âm thanh, DNS,
+ QR Wi-Fi, quyền riêng tư, OCR…). Nhật ký kỹ thuật ẩn trong 'Xem chi tiết'.

@@ -1,16 +1,14 @@
 #!/usr/bin/env python3
 # language: Python 3 (PyGObject GTK3) · file: BytwX-Tools/bytwx-center/bytwx-center
-# BytwX Center 0.4 — trung tâm vận hành của BytwX:
-#   Tab Thiết bị   : âm thanh, mạng, bluetooth, driver + đổi bố cục Win11/Truyền thống + preset hiệu ứng (light/smooth/blur)
-#   Tab Gói việc làm: 3 gói cài một chạm (Dev, Đồ họa, Sáng tạo & Văn phòng) — ISO vẫn gọn, tải khi cần
-#   Tab Cài nhanh  : cài app phổ biến theo nhu cầu (APT + Flatpak) để ISO khỏi phình
-#   Tab Tiện ích   : DNS 1 chạm, QR Wi-Fi, quyền riêng tư (mic/camera/bt), Boost, Tập trung,
-#                    phân tích dung lượng, Spotlight, OCR (gọi bytwx-extras)
-#   Tab Cập nhật   : mở BytwX Update (công cụ hợp nhất) + apt/ClamAV dự phòng
-#   Tab Dịch vụ    : bật/tắt dịch vụ nền để tiết kiệm RAM (bluetooth, cups, avahi, ModemManager, timer...)
-#   Tab Khôi phục  : Timeshift (snapshot, list) + Sửa lỗi gói 1 chạm (dpkg --configure -a...) + cứu hộ
-#   Tab Hệ thống   : zram, sysctl, GPU, sức khỏe SSD/NVMe (smartctl), dịch vụ then chốt, dịch vụ lỗi
-# Chạy: python3 bytwx-center — thao tác quyền đi qua pkexec, app không chạy sudo.
+# BytwX Settings 0.5 — trung tâm cài đặt hợp nhất của BytwX (thay BytwX Center kiểu Notebook cũ).
+#   Giao diện Fluent Dark kiểu Windows 11: Gtk.StackSidebar (~230 px) + ô tìm kiếm phía trên + Gtk.Stack.
+#   8 trang: Trang chủ · Hệ thống · Cá nhân hóa · Ứng dụng · Dọn dẹp & Ổ cứng · Cập nhật ·
+#            An toàn & Khôi phục · Mạng & Tiện ích.
+#   Mỗi mục là một SettingsCard cao 64 px: icon riêng + tiêu đề + mô tả 1 dòng + công tắc/nút/›.
+#   Nhật ký kỹ thuật (pactl, nmcli, systemctl, dpkg, smartctl...) ẩn trong "Xem chi tiết" từng trang.
+# Chạy: bytwx-center — quyền root chỉ đi qua pkexec, app không chạy sudo.
+# 0.5: viết lại toàn bộ giao diện theo yêu cầu thiết kế mới; giữ đủ chức năng bản 0.4
+#      (thiết bị, gói việc làm, cài nhanh, tiện ích, cập nhật, dịch vụ, khôi phục, hệ thống).
 
 import datetime
 import glob
@@ -26,74 +24,135 @@ gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
 CLAM_DB_DIR = "/var/lib/clamav"
+IGNORED_FAILED_UNITS = {"grub-initrd-fallback.service", "grub2-common.service"}
 
-# CSS tông tối đơn sắc (xám than – trắng) cho các app BytwX
-APP_CSS = b"""
-window, dialog, notebook, notebook > stack {
-  background-color: #17181c;
-  color: #e6e6e6;
-}
-notebook > header {
-  background-color: #111216;
-  border-bottom: 1px solid #2b2d34;
-}
-notebook > header tab {
-  color: #a8abb3;
-  padding: 7px 14px;
-  border: none;
-}
-notebook > header tab:checked {
-  color: #ffffff;
-  box-shadow: inset 0 -2px 0 #e6e6e6;
-}
-button {
-  background-image: none;
-  background-color: #24262c;
-  color: #e6e6e6;
-  border: 1px solid #3a3d46;
-  border-radius: 6px;
-  padding: 5px 12px;
-  box-shadow: none;
-  text-shadow: none;
-}
-button:hover { background-color: #2f323a; border-color: #5a5e69; }
-button:active, button:checked { background-color: #3a3d46; }
-button:disabled { color: #6b6e76; background-color: #1d1f23; }
-label { color: #e6e6e6; }
-textview, textview text {
-  background-color: #101115;
-  color: #d7d9de;
-  caret-color: #ffffff;
-}
-scrolledwindow { border: 1px solid #2b2d34; border-radius: 4px; }
-checkbutton, switch { color: #e6e6e6; }
-combobox button { padding: 4px 8px; }
+APP_CSS_DARK = b"""
+window.bx-win, window.bx-win.background { background-color: #202020; color: #f3f3f3; }
+.bx-topbar { background-color: #1c1c1c; border-bottom: 1px solid rgba(255,255,255,0.065); padding: 10px 16px; }
+.bx-app-title { font-size: 15pt; font-weight: 700; color: #f3f3f3; }
+.bx-app-sub { color: #a6a6a6; font-size: 9pt; }
+.bx-sidebar { background-color: #1c1c1c; border-right: 1px solid rgba(255,255,255,0.065); padding: 8px 4px; }
+.bx-sidebar list { background: transparent; }
+.bx-sidebar row { border-radius: 6px; margin: 2px 8px; padding: 8px 10px; color: #d6d6d6; }
+.bx-sidebar row:hover { background-color: #262626; }
+.bx-sidebar row:selected { background-color: rgba(96,205,255,0.14); color: #f3f3f3; box-shadow: inset 3px 0 0 #60cdff; }
+.bx-page { padding: 18px 22px 24px 22px; }
+.bx-page-title { font-size: 20pt; font-weight: 700; color: #f3f3f3; }
+.bx-page-sub { color: #a6a6a6; margin-bottom: 10px; }
+.bx-list { background: transparent; }
+.bx-list row { background: transparent; padding: 0; margin: 0 0 8px 0; }
+.bx-card { background-color: #2b2b2b; border: 1px solid rgba(255,255,255,0.065); border-radius: 9px; padding: 0 14px; min-height: 64px; }
+.bx-card:hover { background-color: #323232; }
+.bx-title { font-weight: 600; color: #f3f3f3; font-size: 10.5pt; }
+.bx-desc { color: #a6a6a6; font-size: 9pt; }
+.bx-state { color: #a6a6a6; font-size: 9pt; }
+.bx-ok { color: #6ccb5f; font-weight: 600; }
+.bx-warn { color: #f0c36b; font-weight: 600; }
+.bx-bad { color: #ff7b72; font-weight: 600; }
+.bx-arrow { min-width: 28px; padding: 2px 6px; font-size: 14pt; }
+button { border-radius: 6px; padding: 5px 12px; background-image: none; background-color: #2b2b2b; color: #f3f3f3; border: 1px solid rgba(255,255,255,0.08); box-shadow: none; text-shadow: none; }
+button:hover { background-color: #323232; }
+button:active, button:checked { background-color: #2a2a2a; border-color: rgba(96,205,255,0.45); }
+button:disabled { color: #7a7a7a; background-color: #262626; }
+button.suggested-action { background-color: #60cdff; color: #062433; border-color: #60cdff; font-weight: 600; }
+button.suggested-action:hover { background-color: #7ad6ff; }
+button.suggested-action label { color: #062433; }
+button.flat { background: transparent; border-color: transparent; }
+button.flat:hover { background-color: rgba(255,255,255,0.06); }
+switch { border-radius: 999px; background-color: #2b2b2b; border: 1px solid rgba(255,255,255,0.12); }
+switch:checked { background-color: #60cdff; border-color: #60cdff; color: #062433; }
+switch slider { border-radius: 999px; }
+entry { background-image: none; background-color: #2b2b2b; color: #f3f3f3; border: 1px solid rgba(255,255,255,0.065); border-radius: 6px; box-shadow: none; }
+entry:focus { border-color: #60cdff; }
+expander > title { color: #a6a6a6; }
+textview, textview text { background-color: #1c1c1c; color: #d7d9de; caret-color: #ffffff; }
+textview.bx-log { font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace; font-size: 9pt; }
+scrolledwindow.bx-log-frame { border: 1px solid rgba(255,255,255,0.065); border-radius: 9px; }
+combobox button { padding: 4px 10px; }
+progressbar trough { background-color: #1c1c1c; border-radius: 4px; min-height: 8px; }
+progressbar progress { background-color: #60cdff; border-radius: 4px; min-height: 8px; }
+.bx-empty { color: #a6a6a6; padding: 24px; }
+tooltip, tooltip.background { background-color: #2b2b2b; color: #f3f3f3; border: 1px solid rgba(255,255,255,0.065); border-radius: 6px; }
+"""
+
+APP_CSS_LIGHT = b"""
+window.bx-win, window.bx-win.background { background-color: #f3f3f3; color: #1a1a1a; }
+.bx-topbar { background-color: #ebebeb; border-bottom: 1px solid rgba(0,0,0,0.08); padding: 10px 16px; }
+.bx-app-title { font-size: 15pt; font-weight: 700; color: #1a1a1a; }
+.bx-app-sub { color: #5f5f5f; font-size: 9pt; }
+.bx-sidebar { background-color: #ebebeb; border-right: 1px solid rgba(0,0,0,0.08); padding: 8px 4px; }
+.bx-sidebar list { background: transparent; }
+.bx-sidebar row { border-radius: 6px; margin: 2px 8px; padding: 8px 10px; color: #2a2a2a; }
+.bx-sidebar row:hover { background-color: #e2e2e2; }
+.bx-sidebar row:selected { background-color: rgba(0,103,192,0.12); color: #1a1a1a; box-shadow: inset 3px 0 0 #0067c0; }
+.bx-page { padding: 18px 22px 24px 22px; }
+.bx-page-title { font-size: 20pt; font-weight: 700; color: #1a1a1a; }
+.bx-page-sub { color: #5f5f5f; margin-bottom: 10px; }
+.bx-list { background: transparent; }
+.bx-list row { background: transparent; padding: 0; margin: 0 0 8px 0; }
+.bx-card { background-color: #ffffff; border: 1px solid rgba(0,0,0,0.08); border-radius: 9px; padding: 0 14px; min-height: 64px; }
+.bx-card:hover { background-color: #f5f5f5; }
+.bx-title { font-weight: 600; color: #1a1a1a; font-size: 10.5pt; }
+.bx-desc { color: #5f5f5f; font-size: 9pt; }
+.bx-state { color: #5f5f5f; font-size: 9pt; }
+.bx-ok { color: #0f7b0f; font-weight: 600; }
+.bx-warn { color: #9d5d00; font-weight: 600; }
+.bx-bad { color: #c42b1c; font-weight: 600; }
+.bx-arrow { min-width: 28px; padding: 2px 6px; font-size: 14pt; }
+button { border-radius: 6px; padding: 5px 12px; background-image: none; background-color: #ffffff; color: #1a1a1a; border: 1px solid rgba(0,0,0,0.08); box-shadow: none; text-shadow: none; }
+button:hover { background-color: #f5f5f5; }
+button:disabled { color: #8a8a8a; background-color: #f0f0f0; }
+button.suggested-action { background-color: #0067c0; color: #ffffff; border-color: #0067c0; font-weight: 600; }
+button.suggested-action:hover { background-color: #1a78cc; }
+button.suggested-action label { color: #ffffff; }
+button.flat { background: transparent; border-color: transparent; }
+button.flat:hover { background-color: rgba(0,0,0,0.05); }
+switch { border-radius: 999px; background-color: #ffffff; border: 1px solid rgba(0,0,0,0.12); }
+switch:checked { background-color: #0067c0; border-color: #0067c0; color: #ffffff; }
+switch slider { border-radius: 999px; }
+entry { background-image: none; background-color: #ffffff; color: #1a1a1a; border: 1px solid rgba(0,0,0,0.08); border-radius: 6px; box-shadow: none; }
+entry:focus { border-color: #0067c0; }
+expander > title { color: #5f5f5f; }
+textview, textview text { background-color: #ffffff; color: #2a2a2a; caret-color: #1a1a1a; }
+textview.bx-log { font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace; font-size: 9pt; }
+scrolledwindow.bx-log-frame { border: 1px solid rgba(0,0,0,0.08); border-radius: 9px; }
+progressbar trough { background-color: #ebebeb; border-radius: 4px; min-height: 8px; }
+progressbar progress { background-color: #0067c0; border-radius: 4px; min-height: 8px; }
+.bx-empty { color: #5f5f5f; padding: 24px; }
+tooltip, tooltip.background { background-color: #ffffff; color: #1a1a1a; border: 1px solid rgba(0,0,0,0.08); border-radius: 6px; }
 """
 
 
-def run_cmd(args: list[str], timeout: int = 25) -> tuple[int, str]:
+# ---------- tiện ích hệ thống ----------
+def run_cmd(args, timeout=25):
     try:
-        p = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
+        p = subprocess.run(args, capture_output=True, text=True, timeout=timeout,
+                           errors="replace")
         return p.returncode, (p.stdout + p.stderr).strip()
     except FileNotFoundError:
         return 127, f"Không tìm thấy lệnh: {args[0]}"
     except subprocess.TimeoutExpired:
         return 124, "Quá thời gian chờ"
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         return 1, str(exc)
 
 
-def service_active(unit: str) -> bool:
-    rc, _ = run_cmd(["systemctl", "is-active", "--quiet", unit])
+def service_active(unit):
+    rc, _ = run_cmd(["systemctl", "is-active", "--quiet", unit], timeout=8)
     return rc == 0
 
 
-def service_enabled(unit: str) -> bool:
-    rc, _ = run_cmd(["systemctl", "is-enabled", "--quiet", unit])
+def service_enabled(unit):
+    rc, _ = run_cmd(["systemctl", "is-enabled", "--quiet", unit], timeout=8)
     return rc == 0
 
 
-def os_pretty_name() -> str:
+def service_exists(unit):
+    rc, out = run_cmd(["systemctl", "list-unit-files", "--no-legend", unit], timeout=8)
+    return rc == 0 and bool(out.strip())
+
+
+def os_pretty_name():
     try:
         with open("/etc/os-release", encoding="utf-8") as fh:
             for line in fh:
@@ -104,35 +163,212 @@ def os_pretty_name() -> str:
     return "BytwX"
 
 
-def clamav_db_status() -> str:
+def kernel_release():
+    try:
+        return os.uname().release
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def is_vm():
+    markers = ("virtualbox", "vmware", "qemu", "kvm", "virtual machine", "bochs",
+               "parallels", "xen", "innotek")
+    for path in ("/sys/class/dmi/id/product_name", "/sys/class/dmi/id/sys_vendor",
+                 "/sys/class/dmi/id/board_vendor"):
+        try:
+            with open(path, encoding="utf-8", errors="replace") as fh:
+                txt = fh.read().lower()
+            if any(m in txt for m in markers):
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def zram_info():
+    """(đang_bật, thuật_toán, bytes) — zramctl chỉ đọc, không cần root."""
+    rc, out = run_cmd(["zramctl", "--noheadings", "--bytes"], timeout=8)
+    if rc != 0 or not out.strip():
+        return False, "", 0
+    parts = out.splitlines()[0].split()
+    alg = parts[1] if len(parts) > 1 else ""
+    size = int(parts[2]) if len(parts) > 2 and parts[2].isdigit() else 0
+    return bool(parts), alg, size
+
+
+def human_size(n):
+    try:
+        n = float(n)
+    except (TypeError, ValueError):
+        return "?"
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if abs(n) < 1024 or unit == "TB":
+            return f"{n:.0f} {unit}" if unit in ("B", "KB") else f"{n:.1f} {unit}"
+        n /= 1024
+    return "?"
+
+
+def clamav_summary():
+    """(đã_có_db, mô_tả_tự_nhiên)."""
     files = glob.glob(os.path.join(CLAM_DB_DIR, "*.cv[dd]"))
     if not files:
-        return "chưa có DB (nhấn 'Cập nhật DB ClamAV' để tải lần đầu)"
+        return False, "Dữ liệu bảo vệ chưa tải — Bấm để cập nhật (cần mạng)."
     newest = max(os.path.getmtime(f) for f in files)
-    import datetime
-    return datetime.datetime.fromtimestamp(newest).strftime("%d/%m/%Y %H:%M")
+    when = datetime.datetime.fromtimestamp(newest).strftime("%d/%m/%Y %H:%M")
+    return True, f"Dữ liệu bảo vệ đã cập nhật lúc {when}."
+
+
+def timeshift_summary():
+    if not shutil.which("timeshift"):
+        return "Chưa cài Timeshift — cài để tạo mốc khôi phục trước khi cập nhật."
+    base = "/timeshift/snapshots"
+    try:
+        entries = [e for e in os.listdir(base) if not e.startswith(".")]
+    except OSError:
+        return "Đã có Timeshift — bấm để xem hoặc tạo mốc khôi phục mới."
+    if not entries:
+        return "Chưa có mốc khôi phục nào — nên tạo một mốc ngay."
+    newest = max(os.path.getmtime(os.path.join(base, e)) for e in entries)
+    when = datetime.datetime.fromtimestamp(newest).strftime("%d/%m/%Y %H:%M")
+    return f"Có {len(entries)} mốc khôi phục · mới nhất {when}."
+
+
+def failed_units():
+    rc, out = run_cmd(["systemctl", "--failed", "--no-legend", "--plain"], timeout=10)
+    if rc != 0:
+        return []
+    units = []
+    for line in out.splitlines():
+        parts = line.split()
+        if parts:
+            units.append(parts[0])
+    return units
+
+
+def detect_layout():
+    rc, out = run_cmd(["bytwx-layout", "status"], timeout=8)
+    if rc != 0:
+        return "win11"
+    for line in out.splitlines():
+        if "cấu hình" in line.lower() or "bố cục" in line.lower() or "layout" in line.lower():
+            low = line.lower()
+            if "docklike" in low:
+                return "docklike"
+            if "traditional" in low or "truyền thống" in low:
+                return "traditional"
+            return "win11"
+    return "win11"
+
+
+LAYOUT_NAMES = {"win11": "Windows 11 (mặc định)", "docklike": "Docklike",
+                "traditional": "Truyền thống (panel trên)"}
+EFFECTS_NAMES = {"light": "Nhẹ (không picom)", "smooth": "Mượt (bóng đổ)",
+                 "blur": "Kính mờ (blur)"}
+
+
+def detect_effects():
+    rc, out = run_cmd(["bytwx-effects", "status"], timeout=8)
+    if rc != 0:
+        return "light"
+    if "KÍNH MỜ" in out or "blur" in out.lower():
+        return "blur"
+    if "MƯỢT" in out or "picom" in out.lower():
+        return "smooth"
+    return "light"
+
+
+def detect_theme():
+    try:
+        with open(os.path.expanduser("~/.config/xfce4/xfconf/xfce-perchannel-xml/xsettings.xml"),
+                  encoding="utf-8", errors="replace") as fh:
+            txt = fh.read()
+        m = re.search(r'name="ThemeName"[^>]*value="([^"]+)"', txt)
+        if m:
+            return "light" if "light" in m.group(1).lower() or m.group(1) == "Fluent" else "dark"
+    except OSError:
+        pass
+    return "dark"
 
 
 def apply_css():
+    theme = ""
     try:
         theme = Gtk.Settings.get_default().get_property("gtk-theme-name") or ""
-        if "light" in theme.lower():
-            return  # theme sáng (Fluent-Light) tự lo — không nạp CSS tối
-    except Exception:
+    except Exception:  # noqa: BLE001
         pass
+    css = APP_CSS_LIGHT if "light" in theme.lower() else APP_CSS_DARK
     try:
         provider = Gtk.CssProvider()
-        provider.load_from_data(APP_CSS)
+        provider.load_from_data(css)
         screen = Gdk.Screen.get_default()
         if screen is not None:
             Gtk.StyleContext.add_provider_for_screen(
                 screen, provider, Gtk.STYLE_PROVIDER_PRIORITY_USER)
-    except Exception:
+    except Exception:  # noqa: BLE001
         pass  # CSS lỗi không được làm chết app
 
 
-class CenterApp(Gtk.Window):
-    # (nhãn, loại, mã gói/flatpak, mô tả)
+def pkg_installed(kind, ident):
+    if kind == "apt":
+        rc, out = run_cmd(["dpkg-query", "-W", "-f=${Status}", ident], timeout=6)
+        return rc == 0 and "install ok installed" in out
+    rc, _ = run_cmd(["flatpak", "info", "--system", ident], timeout=6)
+    if rc == 0:
+        return True
+    rc, _ = run_cmd(["flatpak", "info", "--user", ident], timeout=6)
+    return rc == 0
+
+
+class SettingsCard:
+    """Thẻ cài đặt cao 64 px: icon + tiêu đề + mô tả 1 dòng + vùng điều khiển bên phải."""
+
+    def __init__(self, app, page_key, icon, title, desc, right=None, keywords=""):
+        self.app = app
+        self.page_key = page_key
+        self.row = Gtk.ListBoxRow()
+        self.row.set_selectable(False)
+        self.row.set_activatable(False)
+        box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        box.get_style_context().add_class("bx-card")
+        box.set_size_request(-1, 64)
+        img = Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.LARGE_TOOLBAR)
+        img.set_valign(Gtk.Align.CENTER)
+        box.pack_start(img, False, False, 0)
+        texts = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
+        texts.set_valign(Gtk.Align.CENTER)
+        texts.set_hexpand(True)
+        self.lbl_title = Gtk.Label(label=title, xalign=0)
+        self.lbl_title.get_style_context().add_class("bx-title")
+        self.lbl_title.set_ellipsize(3)  # Pango.EllipsizeMode.END
+        texts.pack_start(self.lbl_title, False, False, 0)
+        self.lbl_desc = Gtk.Label(label=desc, xalign=0)
+        self.lbl_desc.get_style_context().add_class("bx-desc")
+        self.lbl_desc.set_ellipsize(3)
+        self.lbl_desc.set_tooltip_text(desc)
+        texts.pack_start(self.lbl_desc, False, False, 0)
+        box.pack_start(texts, True, True, 0)
+        self.rights = []
+        if right is not None:
+            items = right if isinstance(right, (list, tuple)) else [right]
+            for w in items:
+                w.set_valign(Gtk.Align.CENTER)
+                box.pack_end(w, False, False, 0)
+                self.rights.append(w)
+        self.row.add(box)
+        self.row._search_text = f"{title} {desc} {keywords}".lower()
+        self.row.show_all()
+
+    def set_desc(self, text, css_class=None):
+        self.lbl_desc.set_text(text)
+        self.lbl_desc.set_tooltip_text(text)
+        ctx = self.lbl_desc.get_style_context()
+        for c in ("bx-ok", "bx-warn", "bx-bad"):
+            ctx.remove_class(c)
+        if css_class:
+            ctx.add_class(css_class)
+
+
+class BxSettings(Gtk.Window):
     QUICK_APPS = [
         ("Firefox", "apt", "firefox", "Trình duyệt web"),
         ("LibreOffice", "apt", "libreoffice", "Bộ văn phòng đầy đủ"),
@@ -141,891 +377,1365 @@ class CenterApp(Gtk.Window):
         ("Thunderbird", "apt", "thunderbird", "Email"),
         ("Steam", "apt", "steam-installer", "Cửa hàng game"),
         ("KeePassXC", "apt", "keepassxc", "Quản lý mật khẩu offline"),
-        ("Remmina", "apt", "remmina", "Remote desktop"),
+        ("Remmina", "apt", "remmina", "Điều khiển máy từ xa"),
         ("VS Code", "flatpak", "com.visualstudio.code", "Trình soạn mã"),
         ("Discord", "flatpak", "com.discordapp.Discord", "Trò chuyện thoại/video"),
         ("OnlyOffice", "flatpak", "org.onlyoffice.desktopeditors", "Văn phòng tương thích MS"),
         ("Bitwarden", "flatpak", "com.bitwarden.desktop", "Quản lý mật khẩu đồng bộ"),
-        ("Picom (hiệu ứng)", "apt", "picom", "Bóng đổ + blur cho cửa sổ (bật bằng bytwx-effects on)"),
-        ("Docklike Taskbar", "apt", "xfce4-docklike-plugin", "Dock kiểu Windows 11 (chọn trong bytwx-layout docklike)"),
+        ("Picom (hiệu ứng)", "apt", "picom", "Bóng đổ + làm mờ cho cửa sổ"),
+        ("Docklike Taskbar", "apt", "xfce4-docklike-plugin", "Dock kiểu Windows 11"),
         ("Inkscape", "apt", "inkscape", "Vẽ vector"),
         ("Krita", "apt", "krita", "Vẽ tranh kỹ thuật số"),
         ("Darktable", "apt", "darktable", "Xử lý ảnh RAW"),
         ("OBS Studio", "apt", "obs-studio", "Quay màn hình / phát trực tiếp"),
         ("Kdenlive", "apt", "kdenlive", "Dựng video"),
-        ("Audacity", "apt", "audacity", "Thu âm / sửa audio"),
+        ("Audacity", "apt", "audacity", "Thu âm / sửa âm thanh"),
         ("Mission Center", "flatpak", "io.missioncenter.MissionCenter", "Theo dõi CPU/RAM/GPU"),
-        ("LocalSend", "flatpak", "org.localsend.localsend_app", "Gửi file giữa máy và điện thoại"),
+        ("LocalSend", "flatpak", "org.localsend.localsend_app", "Gửi tệp giữa máy và điện thoại"),
     ]
 
-    # 3 gói việc làm — (khóa, tiêu đề, mô tả, script cài đặt chạy bằng pkexec bash -c)
-    # Nguyên tắc: ISO chỉ chứa phần lõi nhẹ; gói nặng tải khi người dùng bấm (qua APT/Flatpak).
-    _FLATPAK_PREP = (
-        "if ! command -v flatpak >/dev/null 2>&1; then "
-        "  apt-get update -y >/dev/null 2>&1; "
-        "  DEBIAN_FRONTEND=noninteractive apt-get install -y flatpak >/dev/null 2>&1; "
-        "fi; "
-        "flatpak remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo >/dev/null 2>&1 || true; "
-    )
     WORK_BUNDLES = [
-        ("dev", "💻 Dev — Lập trình",
-         "Có sẵn trong ISO: git, curl, build-essential, python3-venv, jq, ripgrep, fd-find, bat, eza, btop, starship. "
-         "Một chạm cài thêm: GitHub CLI (gh), Node.js + npm, Rust (rustc/cargo), Podman (container không cần root) "
-         "và VS Code (Flatpak). Nặng ~1.5–2.5 GB tùy kho — chỉ tải khi bạn cần.",
-         "set +e; export DEBIAN_FRONTEND=noninteractive; apt-get update -y; "
-         "for p in gh nodejs npm rustc cargo podman; do "
-         "  if apt-get install -y --no-install-recommends \"$p\" >/dev/null 2>&1; then echo \"  + $p\"; "
-         "  else echo \"  - bỏ qua $p (không có trong kho)\"; fi; done; "
-         + _FLATPAK_PREP +
-         "flatpak install -y --noninteractive flathub com.visualstudio.code 2>&1 | tail -n 15"),
-        ("graphics", "🎨 Đồ họa & Ảnh",
+        ("dev", "Lập trình (Dev)",
+         "GitHub CLI, Node.js + npm, Rust (rustc/cargo), Podman và VS Code. Nặng ~1,5–2,5 GB tùy kho.",
+         "Đã có sẵn trong ISO: git, curl, build-essential, python3-venv, jq, ripgrep, fd-find, bat, "
+         "eza, btop, starship. Một chạm cài thêm: GitHub CLI (gh), Node.js + npm, Rust (rustc/cargo), "
+         "Podman (container không cần root) và VS Code (Flatpak). Gói nào không có trong kho sẽ tự "
+         "bỏ qua và ghi rõ trong Nhật ký. Cần mạng; có thể mất 5–20 phút."),
+        ("graphics", "Đồ họa & Ảnh",
+         "GIMP (chỉnh ảnh), Inkscape (vector), Krita (vẽ), Darktable (RAW). Nặng ~1,2–2 GB.",
          "Đã có trong ISO: thumbnail HEIC/WebP/RAW (nếu kho hỗ trợ), font tiếng Việt, trình xem ảnh. "
-         "Một chạm cài thêm: GIMP (chỉnh ảnh), Inkscape (vector), Krita (vẽ), Darktable (RAW). "
-         "Nặng ~1.2–2 GB — chỉ tải khi bạn cần.",
-         "set +e; export DEBIAN_FRONTEND=noninteractive; apt-get update -y; "
-         "for p in gimp inkscape krita darktable; do "
-         "  if apt-get install -y --no-install-recommends \"$p\" >/dev/null 2>&1; then echo \"  + $p\"; "
-         "  else echo \"  - bỏ qua $p (không có trong kho)\"; fi; done"),
-        ("creator", "🎬 Sáng tạo & Văn phòng",
-         "Một chạm cài thêm: OnlyOffice (văn phòng tương thích MS Office), LocalSend (gửi file giữa máy/điện thoại), "
-         "Mission Center (theo dõi CPU/RAM/GPU), OBS Studio (quay màn hình/phát trực tiếp), "
-         "Kdenlive (dựng video), Audacity (thu âm). Nặng ~1.5–2.5 GB — chỉ tải khi bạn cần.",
-         "set +e; export DEBIAN_FRONTEND=noninteractive; apt-get update -y; "
-         "for p in obs-studio kdenlive audacity; do "
-         "  if apt-get install -y --no-install-recommends \"$p\" >/dev/null 2>&1; then echo \"  + $p\"; "
-         "  else echo \"  - bỏ qua $p (không có trong kho)\"; fi; done; "
-         + _FLATPAK_PREP +
-         "flatpak install -y --noninteractive flathub org.onlyoffice.desktopeditors "
-         "org.localsend.localsend_app io.missioncenter.MissionCenter 2>&1 | tail -n 20"),
+         "Một chạm cài thêm: GIMP (chỉnh ảnh), Inkscape (vector), Krita (vẽ tranh), Darktable (xử lý RAW). "
+         "Gói nào không có trong kho sẽ tự bỏ qua và ghi rõ trong Nhật ký. Cần mạng; có thể mất 5–20 phút."),
+        ("creator", "Sáng tạo & Văn phòng",
+         "OnlyOffice, LocalSend, Mission Center, OBS Studio, Kdenlive, Audacity. Nặng ~1,5–2,5 GB.",
+         "Một chạm cài thêm: OnlyOffice (văn phòng tương thích MS Office), LocalSend (gửi tệp giữa "
+         "máy và điện thoại), Mission Center (theo dõi CPU/RAM/GPU), OBS Studio (quay màn hình/phát "
+         "trực tiếp), Kdenlive (dựng video), Audacity (thu âm). Cần mạng; có thể mất 5–20 phút."),
     ]
 
-    # (unit systemd, mô tả)
     SERVICES = [
         ("bluetooth.service", "Bluetooth — tắt nếu không dùng chuột/tai nghe/loa Bluetooth"),
         ("cups.service", "Dịch vụ in CUPS — tắt nếu không có máy in"),
         ("cups-browsed.service", "Tự dò máy in mạng (không cần cho máy in USB)"),
         ("avahi-daemon.service", "Dò thiết bị mạng Bonjour/Avahi"),
         ("ModemManager.service", "Modem 3G/4G USB — tắt nếu chỉ dùng Wi-Fi/Ethernet"),
-        ("fstrim.timer", "Dọn ô nhớ trống SSD hằng tuần — NÊN BẬT"),
+        ("fstrim.timer", "Dọn ô nhớ trống SSD hằng tuần — nên bật"),
         ("bytwx-quickscan.timer", "Quét virus /home hằng tuần (03:00 Chủ nhật)"),
     ]
 
+    PAGE_ORDER = ["home", "system", "appearance", "apps", "storage", "update", "safety", "network"]
+
     def __init__(self):
-        super().__init__(title=f"BytwX Center — {os_pretty_name()}")
-        self.set_default_size(860, 600)
+        super().__init__(title="Cài đặt BytwX")
+        self.set_default_size(1020, 720)
+        self.set_icon_name("bytwx-logo-white")
         apply_css()
         self.busy = False
-        self._svc_guard = False
-        self._svc_rows: list[tuple[str, Gtk.Switch, Gtk.Label]] = []
+        self._guard = False
+        self.pages = {}
+        self.cards = {}
+        self.refs = {}
+        self._running = set()
+        self._quick_rows = []
 
-        nb = Gtk.Notebook()
-        self.add(nb)
-        nb.append_page(self._tab_devices(), Gtk.Label(label="Thiết bị"))
-        nb.append_page(self._tab_work_bundles(), Gtk.Label(label="Gói việc làm"))
-        nb.append_page(self._tab_quick_apps(), Gtk.Label(label="Cài nhanh"))
-        nb.append_page(self._tab_utilities(), Gtk.Label(label="Tiện ích"))
-        nb.append_page(self._tab_updates(), Gtk.Label(label="Cập nhật"))
-        nb.append_page(self._tab_services(), Gtk.Label(label="Dịch vụ"))
-        nb.append_page(self._tab_recovery(), Gtk.Label(label="Khôi phục"))
-        nb.append_page(self._tab_system(), Gtk.Label(label="Hệ thống"))
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+
+        # Thanh trên: tên app + ô tìm kiếm
+        top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        top.get_style_context().add_class("bx-topbar")
+        tl = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        t1 = Gtk.Label(label="Cài đặt BytwX", xalign=0)
+        t1.get_style_context().add_class("bx-app-title")
+        t2 = Gtk.Label(label=os_pretty_name(), xalign=0)
+        t2.get_style_context().add_class("bx-app-sub")
+        tl.pack_start(t1, False, False, 0)
+        tl.pack_start(t2, False, False, 0)
+        top.pack_start(tl, False, False, 0)
+        self.search = Gtk.SearchEntry()
+        self.search.set_placeholder_text("Tìm kiếm cài đặt…")
+        self.search.set_size_request(320, -1)
+        self.search.connect("search-changed", self._on_search)
+        top.pack_end(self.search, False, False, 0)
+        root.pack_start(top, False, False, 0)
+
+        body = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
+        self.stack = Gtk.Stack()
+        self.stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
+        self.stack.set_transition_duration(120)
+        self.stack.set_hexpand(True)
+        self.stack.set_vexpand(True)
+        self.sidebar = Gtk.StackSidebar()
+        self.sidebar.set_stack(self.stack)
+        self.sidebar.set_size_request(230, -1)
+        self.sidebar.get_style_context().add_class("bx-sidebar")
+        body.pack_start(self.sidebar, False, False, 0)
+        body.pack_start(self.stack, True, True, 0)
+        root.pack_start(body, True, True, 0)
+        self.add(root)
+
+        self._build_home()
+        self._build_system()
+        self._build_appearance()
+        self._build_apps()
+        self._build_storage()
+        self._build_update()
+        self._build_safety()
+        self._build_network()
+
+        self.get_style_context().add_class("bx-win")
         self.connect("destroy", Gtk.main_quit)
         self.show_all()
+        for p in self.pages.values():
+            p["empty"].hide()
+            p["exp"].set_expanded(False)
+            if not len(p["list"].get_children()):
+                p["exp"].hide()
+        self.stack.connect("notify::visible-child", self._on_page_changed)
+        self._refresh_home()
 
-    # ---------- tiện ích ----------
-    @staticmethod
-    def _textview() -> tuple[Gtk.ScrolledWindow, Gtk.TextView]:
+    # ---------- dựng trang / thẻ ----------
+    def _new_page(self, key, title, subtitle):
         scroll = Gtk.ScrolledWindow()
-        scroll.set_vexpand(True)
-        tv = Gtk.TextView(editable=False, wrap_mode=Gtk.WrapMode.WORD_CHAR)
+        scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        outer.get_style_context().add_class("bx-page")
+        h = Gtk.Label(label=title, xalign=0)
+        h.get_style_context().add_class("bx-page-title")
+        sub = Gtk.Label(label=subtitle, xalign=0)
+        sub.get_style_context().add_class("bx-page-sub")
+        sub.set_line_wrap(True)
+        lb = Gtk.ListBox()
+        lb.set_selection_mode(Gtk.SelectionMode.NONE)
+        lb.get_style_context().add_class("bx-list")
+        empty = Gtk.Label(label="Không tìm thấy mục phù hợp.")
+        empty.get_style_context().add_class("bx-empty")
+        empty.set_no_show_all(True)
+        exp = Gtk.Expander(label="Xem chi tiết kỹ thuật")
+        tv = Gtk.TextView()
+        tv.set_editable(False)
+        tv.set_cursor_visible(False)
+        tv.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
         tv.set_monospace(True)
-        scroll.add(tv)
-        return scroll, tv
+        tv.get_style_context().add_class("bx-log")
+        sw = Gtk.ScrolledWindow()
+        sw.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
+        sw.set_min_content_height(170)
+        sw.get_style_context().add_class("bx-log-frame")
+        sw.add(tv)
+        exp.add(sw)
+        outer.pack_start(h, False, False, 0)
+        outer.pack_start(sub, False, False, 0)
+        outer.pack_start(lb, False, False, 0)
+        outer.pack_start(empty, False, False, 0)
+        outer.pack_start(exp, False, False, 0)
+        scroll.add(outer)
+        self.stack.add_titled(scroll, key, title)
+        self.pages[key] = {"scroll": scroll, "outer": outer, "title": title, "list": lb,
+                           "empty": empty, "exp": exp, "tv": tv}
+        self.cards[key] = []
 
-    @staticmethod
-    def _set_text(tv: Gtk.TextView, text: str):
-        tv.get_buffer().set_text(text)
+    def card(self, page, icon, title, desc, right=None, keywords=""):
+        c = SettingsCard(self, page, icon, title, desc, right=right, keywords=keywords)
+        self.pages[page]["list"].add(c.row)
+        self.cards[page].append(c.row)
+        return c
 
-    def _lock(self, buttons: list[Gtk.Button], locked: bool):
-        for b in buttons:
-            b.set_sensitive(not locked)
+    def arrow(self, target_page, label="›"):
+        b = Gtk.Button(label=label)
+        b.get_style_context().add_class("flat")
+        b.get_style_context().add_class("bx-arrow")
+        b.set_tooltip_text("Mở trang")
+        b.connect("clicked", lambda _b: self.show_page(target_page))
+        return b
 
-    def _worker(self, cmds_done, after, tv=None):
-        """Chạy các lệnh (nhãn, cmd, timeout) trong thread nền, in log ra text view,
-        rồi gọi after() trên main thread."""
-        tv = tv or self.tv_upd
+    def show_page(self, key):
+        self.stack.set_visible_child_name(key)
 
-        def append(text):
-            buf = tv.get_buffer()
-            buf.insert(buf.get_end_iter(), text)
-
-        def ui(fn, *a):
-            GLib.idle_add(fn, *a)
-
-        for label, cmd, timeout in cmds_done:
-            ui(append, f"\n$ {label}\n")
-            try:
-                p = subprocess.Popen(cmd, stdout=subprocess.PIPE,
-                                     stderr=subprocess.STDOUT, text=True,
-                                     errors="replace")
-                assert p.stdout is not None
-                for line in p.stdout:
-                    ui(append, line)
-                rc = p.wait(timeout=timeout) if timeout else p.wait()
-                ui(append, f"[mã thoát {rc}]\n")
-            except subprocess.TimeoutExpired:
-                try:
-                    p.kill()
-                except Exception:
-                    pass
-                ui(append, "[!] Quá thời gian chờ — đã dừng.\n")
-            except Exception as exc:
-                ui(append, f"[!] {exc}\n")
-        ui(after)
-
-    def _run_bg(self, steps, after, tv, buttons):
-        """Chạy steps trong nền, khoá nút `buttons` tới khi xong."""
-        if self.busy:
-            return
-        self.busy = True
-        self._lock(buttons, True)
-
-        def done():
-            self.busy = False
-            self._lock(buttons, False)
-            after()
-
-        threading.Thread(target=self._worker, args=(steps, done, tv), daemon=True).start()
-
-    # ---------- TAB 1: Thiết bị ----------
-    def _tab_devices(self) -> Gtk.Widget:
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, border_width=12)
-
-        row_audio = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        row_audio.pack_start(Gtk.Label(label="Âm thanh ra:", xalign=0), False, False, 0)
-        self.cb_sink = Gtk.ComboBoxText()
-        self.cb_sink.set_size_request(340, -1)
-        row_audio.pack_start(self.cb_sink, True, True, 0)
-        self.btn_set_sink = Gtk.Button(label="Đặt mặc định")
-        self.btn_set_sink.connect("clicked", lambda _b: self._set_default_sink())
-        row_audio.pack_start(self.btn_set_sink, False, False, 0)
-        btn_pavu = Gtk.Button(label="Âm thanh nâng cao")
-        btn_pavu.connect("clicked", lambda _b: self._launch("pavucontrol"))
-        row_audio.pack_start(btn_pavu, False, False, 0)
-        box.pack_start(row_audio, False, False, 0)
-
-        row_net = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        self.btn_wifi = Gtk.Button(label="Bật/Tắt WiFi")
-        self.btn_wifi.connect("clicked", lambda _b: self._toggle_wifi())
-        btn_netedit = Gtk.Button(label="Quản lý kết nối")
-        btn_netedit.connect("clicked", lambda _b: self._launch("nm-connection-editor"))
-        btn_bt = Gtk.Button(label="Bật/Tắt Bluetooth")
-        btn_bt.connect("clicked", lambda _b: self._toggle_bluetooth())
-        btn_drv = Gtk.Button(label="Trình quản lý driver")
-        btn_drv.connect("clicked", lambda _b: self._launch("mintdrivers"))
-        for b in (self.btn_wifi, btn_netedit, btn_bt, btn_drv):
-            row_net.pack_start(b, False, False, 0)
-        box.pack_start(row_net, False, False, 0)
-
-        # Hàng tùy biến nhanh: bố cục taskbar + hiệu ứng picom (do bytwx-layout / bytwx-effects đảm nhiệm)
-        row_look = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        row_look.pack_start(Gtk.Label(label="Giao diện:"), False, False, 0)
-        for label, cmd, tip in (
-                ("Win11 (mặc định)", ["bytwx-layout", "win11"], "Taskbar đáy 44px kiểu Windows 11"),
-                ("Docklike", ["bytwx-layout", "docklike"], "Như Win11 nhưng dùng docklike (nếu đã cài)"),
-                ("Truyền thống", ["bytwx-layout", "traditional"], "Panel trên cùng kiểu Linux Mint XFCE")):
-            b = Gtk.Button(label=label)
+    def button(self, label, cb, primary=False, tip=None):
+        b = Gtk.Button(label=label)
+        if primary:
+            b.get_style_context().add_class("suggested-action")
+        if tip:
             b.set_tooltip_text(tip)
-            b.connect("clicked", lambda _b, c=cmd: self._run_look(c))
-            row_look.pack_start(b, False, False, 0)
-        self.btn_effects = Gtk.Button(label="Hiệu ứng picom: Tắt")
-        self.btn_effects.set_tooltip_text("Bật/tắt bóng đổ + blur (cần gói picom). Máy yếu/VM nên để Tắt.")
-        self.btn_effects.connect("clicked", lambda _b: self._toggle_effects())
-        row_look.pack_end(self.btn_effects, False, False, 0)
-        box.pack_start(row_look, False, False, 0)
-        self._refresh_effects_label()
+        b.connect("clicked", lambda _w: cb(b))
+        return b
 
-        scroll, self.tv_devices = self._textview()
-        box.pack_start(scroll, True, True, 0)
-        self._refresh_devices()
-        return box
+    def state_label(self, text="", css=None):
+        lbl = Gtk.Label(label=text)
+        lbl.get_style_context().add_class("bx-state")
+        if css:
+            lbl.get_style_context().add_class(css)
+        return lbl
 
-    # ---------- tùy biến giao diện nhanh ----------
-    def _run_look(self, cmd: list[str]):
-        prog = cmd[0]
-        if not shutil.which(prog):
-            self._set_text(self.tv_devices,
-                           f"[!] Chưa có lệnh '{prog}' (thuộc BytwX-Desktop, thường có sẵn trong ISO BytwX).")
-            return
-        rc, out = run_cmd(cmd, timeout=30)
-        self._set_text(self.tv_devices,
-                       (out + "\n" if out else "") +
-                       ("\n✓ Đã áp dụng. Nếu taskbar chưa đổi ngay, đăng xuất/đăng nhập lại." if rc == 0
-                        else f"\n[!] Lỗi (mã {rc})."))
-        self._refresh_effects_label()
+    def _set_state(self, lbl, text, css=None):
+        lbl.set_text(text)
+        ctx = lbl.get_style_context()
+        for c in ("bx-ok", "bx-warn", "bx-bad"):
+            ctx.remove_class(c)
+        if css:
+            ctx.add_class(css)
 
-    def _refresh_effects_label(self):
-        rc, out = run_cmd(["bytwx-effects", "status"], timeout=10)
-        label = "Hiệu ứng: ?"
-        if rc == 0:
-            if "KÍNH MỜ" in out or "blur" in out:
-                label = "Hiệu ứng: Kính mờ"
-            elif "MƯỢT" in out or "picom" in out.lower():
-                label = "Hiệu ứng: Mượt"
-            elif "NHẸ" in out:
-                label = "Hiệu ứng: Nhẹ"
-        self.btn_effects.set_label(label)
+    def _append(self, page, text, expand=False):
+        buf = self.pages[page]["tv"].get_buffer()
+        buf.insert(buf.get_end_iter(), text)
+        if expand or "[!]" in text:
+            self.pages[page]["exp"].set_expanded(True)
 
-    def _toggle_effects(self):
-        if not shutil.which("bytwx-effects"):
-            self._set_text(self.tv_devices, "[!] Chưa có lệnh 'bytwx-effects' (thuộc BytwX-Desktop).")
-            return
-        # Xoay vòng 3 preset: light -> smooth -> blur -> light (tương thích bản cũ: on/off)
-        rc, out = run_cmd(["bytwx-effects", "status"], timeout=10)
-        cur = "light"
-        if rc == 0:
-            if "KÍNH MỜ" in out or "blur" in out:
-                cur = "blur"
-            elif "MƯỢT" in out or "picom" in out.lower():
-                cur = "smooth"
-        nxt = {"light": "smooth", "smooth": "blur", "blur": "light"}[cur]
-        rc, out = run_cmd(["bytwx-effects", nxt], timeout=30)
-        self._refresh_effects_label()
-        self._set_text(self.tv_devices, out or f"Đã chuyển hiệu ứng sang {nxt}.")
+    def _on_page_changed(self, *_a):
+        key = self.stack.get_visible_child_name()
+        if key in self.pages and len(self.cards.get(key, [])):
+            self.pages[key]["exp"].show()
 
-    # ---------- TAB: Gói việc làm ----------
-    def _tab_work_bundles(self) -> Gtk.Widget:
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, border_width=12)
-        lbl = Gtk.Label(xalign=0,
-                        label="Ba gói việc làm cài MỘT CHẠM: phần lõi nhẹ đã có trong ISO, phần nặng chỉ tải "
-                              "khi bạn bấm (APT + Flatpak). Cần mạng Internet; có thể mất 5–20 phút tùy mạng. "
-                              "Cài xong app có ngay trong menu ứng dụng — không cần khởi động lại.")
-        lbl.set_line_wrap(True)
-        box.pack_start(lbl, False, False, 0)
-        self.bundle_buttons: list[Gtk.Button] = []
-        for key, title, desc, _script in self.WORK_BUNDLES:
-            frame = Gtk.Frame(label=title)
-            inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, border_width=10)
-            d = Gtk.Label(xalign=0, label=desc)
-            d.set_line_wrap(True)
-            inner.pack_start(d, False, False, 0)
-            btn = Gtk.Button(label=f"Cài gói này (một chạm)")
-            btn.connect("clicked", lambda _b, k=key: self._install_bundle(k))
-            inner.pack_start(btn, False, False, 0)
-            self.bundle_buttons.append(btn)
-            frame.add(inner)
-            box.pack_start(frame, False, False, 0)
-        self.lbl_bundle = Gtk.Label(xalign=0, label="Chưa chọn gói nào.")
-        self.lbl_bundle.set_line_wrap(True)
-        box.pack_start(self.lbl_bundle, False, False, 0)
-        scroll, self.tv_bundle = self._textview()
-        box.pack_start(scroll, True, True, 0)
-        return box
+    # ---------- tìm kiếm ----------
+    def _on_search(self, entry):
+        q = entry.get_text().strip().lower()
+        first = None
+        for key in self.PAGE_ORDER:
+            any_vis = False
+            for row in self.cards.get(key, []):
+                vis = (not q) or (q in getattr(row, "_search_text", ""))
+                row.set_visible(vis)
+                any_vis = any_vis or vis
+            p = self.pages[key]
+            p["empty"].set_visible(bool(q) and not any_vis)
+            if any_vis and first is None:
+                first = key
+        if q and first:
+            self.stack.set_visible_child_name(first)
 
-    def _install_bundle(self, key: str):
-        if self.busy:
-            return
-        bundle = next((b for b in self.WORK_BUNDLES if b[0] == key), None)
-        if bundle is None:
-            return
-        _k, title, _desc, script = bundle
-        dlg = Gtk.MessageDialog(parent=self, message_type=Gtk.MessageType.QUESTION,
-                                text=f"Cài {title}?", buttons=Gtk.ButtonsType.YES_NO)
-        dlg.format_secondary_text(
-            "Sẽ tải và cài nhiều ứng dụng nặng qua APT/Flatpak (cần mạng, có thể mất vài GB).\n"
-            "Những gói không có trong kho sẽ tự bỏ qua và ghi rõ trong log.\n"
-            "Tiếp tục?")
+    # ---------- chạy lệnh nền ----------
+    def ask(self, title, body):
+        dlg = Gtk.MessageDialog(parent=self, modal=True,
+                                message_type=Gtk.MessageType.QUESTION,
+                                text=title, buttons=Gtk.ButtonsType.YES_NO)
+        dlg.format_secondary_text(body)
         ok = dlg.run() == Gtk.ResponseType.YES
         dlg.destroy()
-        if not ok:
+        return ok
+
+    def run_async(self, page, label, args, btn=None, after=None, timeout=300,
+                  clear=False, detail=True, lock_id=None):
+        lid = lock_id or f"{page}:{label}"
+        if lid in self._running:
             return
-        self._set_text(self.tv_bundle, f"=== Bắt đầu cài {title} ===\n")
-        self.lbl_bundle.set_text("Đang cài… theo dõi log bên dưới (cửa sổ vẫn dùng bình thường).")
-        if not shutil.which("bytwx-bundles"):
-            self._set_text(self.tv_bundle, "[!] Thiếu lệnh /usr/bin/bytwx-bundles (thuộc gói bytwx-center).")
-            return
-        self._run_bg([(f"Cài gói việc làm: {title}", ["pkexec", "bytwx-bundles", key], 5400)],
-                     lambda: self.lbl_bundle.set_text(
-                         "✓ Xong (xem log). App đã cài có trong menu ứng dụng; mở lại Center nếu muốn."),
-                     self.tv_bundle, self.bundle_buttons)
+        self._running.add(lid)
+        if btn is not None:
+            btn.set_sensitive(False)
+        if clear:
+            self.pages[page]["tv"].get_buffer().set_text("")
+        if detail:
+            self._append(page, f"\n$ {label}\n")
 
-    def _refresh_devices(self):
-        parts = ["--- Âm thanh (pactl) ---"]
-        rc, out = run_cmd(["pactl", "list", "short", "sinks"])
-        parts.append(out if rc == 0 else "pactl không khả dụng (chạy trong phiên đồ họa)")
-        rc, default = run_cmd(["pactl", "get-default-sink"])
-        if rc == 0:
-            parts.append(f"Mặc định hiện tại: {default}")
-        parts.append("")
-        parts.append("--- Mạng (nmcli) ---")
-        rc, out = run_cmd(["nmcli", "device", "status"])
-        parts.append(out if rc == 0 else "nmcli không khả dụng")
-        parts.append("")
-        parts.append("--- Bluetooth ---")
-        if shutil.which("bluetoothctl"):
-            rc, out = run_cmd(["bluetoothctl", "devices"])
-            parts.append(out if out else "Không có thiết bị đã ghép nối")
-        else:
-            parts.append("bluetoothctl chưa cài (gói 'bluez')")
-        parts.append("")
-        parts.append("--- Trình quản lý driver ---")
-        parts.append("mintdrivers: " + ("có sẵn ✓" if shutil.which("mintdrivers")
-                                        else "chưa cài"))
-        self._set_text(self.tv_devices, "\n".join(parts))
-        self.cb_sink.remove_all()
-        rc, out = run_cmd(["pactl", "list", "short", "sinks"])
-        if rc == 0:
-            for line in out.splitlines():
-                cols = line.split("\t")
-                if len(cols) >= 2:
-                    self.cb_sink.append_text(cols[1])
-            rc2, cur = run_cmd(["pactl", "get-default-sink"])
-            if rc2 == 0 and cur:
-                for i, name in enumerate(self._sink_names()):
-                    if name == cur:
-                        self.cb_sink.set_active(i)
-                        break
+        def worker():
+            rc, out = run_cmd(args, timeout=timeout)
+            GLib.idle_add(self._done, page, label, rc, out, btn, after, lid)
 
-    def _sink_names(self) -> list[str]:
-        rc, out = run_cmd(["pactl", "list", "short", "sinks"])
-        return [l.split("\t")[1] for l in out.splitlines() if len(l.split("\t")) >= 2] \
-            if rc == 0 else []
+        threading.Thread(target=worker, daemon=True).start()
 
-    def _set_default_sink(self):
-        name = self.cb_sink.get_active_text()
-        if not name:
-            return
-        rc, out = run_cmd(["pactl", "set-default-sink", name])
-        self._set_text(self.tv_devices,
-                       ("Đã đặt mặc định: " + name) if rc == 0 else out)
-        self._refresh_devices()
+    def _done(self, page, label, rc, out, btn, after, lid):
+        self._running.discard(lid)
+        if btn is not None:
+            try:
+                btn.set_sensitive(True)
+            except Exception:  # noqa: BLE001
+                pass
+        self._append(page, (out or "(không có kết quả)") + f"\n[mã {rc}]\n", expand=(rc != 0))
+        if after is not None:
+            try:
+                after(rc, out)
+            except Exception as exc:  # noqa: BLE001
+                self._append(page, f"[!] {exc}\n")
+        return False
 
-    def _toggle_wifi(self):
-        rc, state = run_cmd(["nmcli", "radio", "wifi"])
-        on = state.strip() == "enabled"
-        run_cmd(["nmcli", "radio", "wifi", "off" if on else "on"])
-        self._refresh_devices()
-
-    def _toggle_bluetooth(self):
-        rc, out = run_cmd(["rfkill", "list", "bluetooth"])
-        blocked = "blocked: yes" in out if rc == 0 else False
-        run_cmd(["pkexec", "rfkill", "unblock" if blocked else "block", "bluetooth"])
-        self._refresh_devices()
-
-    def _launch(self, prog: str):
+    def _launch(self, prog, page="home", quiet=False):
         if not shutil.which(prog):
-            self._set_text(self.tv_devices, f"[!] '{prog}' chưa cài trên hệ thống.")
-            return
+            if not quiet:
+                self._append(page, f"\n[!] Chưa cài '{prog}' trên hệ thống.\n")
+            return False
         subprocess.Popen([prog], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return True
 
-    # ---------- TAB 2: Cài nhanh ----------
-    def _tab_quick_apps(self) -> Gtk.Widget:
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, border_width=12)
-        lbl = Gtk.Label(xalign=0,
-                        label="Chọn app muốn thêm — chỉ tải khi bạn cần (giữ ISO nhẹ). "
-                              "APT dùng kho Mint/Ubuntu; Flatpak (VS Code, Discord...) "
-                              "sẽ tự cài flatpak + thêm kho Flathub nếu chưa có.")
-        lbl.set_line_wrap(True)
-        box.pack_start(lbl, False, False, 0)
+    # ---------- TRANG 1: TRANG CHỦ ----------
+    def _build_home(self):
+        p = "home"
+        self._new_page(p, "Trang chủ", "Tổng quan nhanh về máy BytwX của bạn.")
 
-        grid = Gtk.Grid(column_spacing=18, row_spacing=4, border_width=4)
-        self.quick_checks: list[tuple[Gtk.CheckButton, tuple]] = []
-        for i, item in enumerate(self.QUICK_APPS):
-            name, kind, ident, desc = item
-            chk = Gtk.CheckButton(label=f"{name} — {desc}  [{kind}: {ident}]")
-            self.quick_checks.append((chk, item))
-            grid.attach(chk, i % 2, i // 2, 1, 1)
-        box.pack_start(grid, False, False, 0)
+        # Bản cập nhật — nút chính duy nhất của trang
+        c = self.card(p, "system-software-update", "Cập nhật",
+                      "Gói BytwX, APT, Flatpak, phần mềm cơ sở và dữ liệu virus.",
+                      right=self.button("Mở Cập nhật", lambda _b: self.show_page("update"), primary=True),
+                      keywords="update cập nhật nâng cấp apt flatpak firmware")
+        self.refs["home_upd"] = c
 
-        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        self.btn_quick_install = Gtk.Button(label="Cài app đã chọn")
-        self.btn_quick_install.connect("clicked", lambda _b: self._install_quick())
-        row.pack_start(self.btn_quick_install, False, False, 0)
-        box.pack_start(row, False, False, 0)
+        # zram / RAM
+        c = self.card(p, "media-flash", "Bộ nhớ RAM (zram)",
+                      "Đang đọc trạng thái…", right=self.arrow("system"),
+                      keywords="ram zram swap bộ nhớ")
+        self.refs["home_zram"] = c
 
-        scroll, self.tv_quick = self._textview()
-        box.pack_start(scroll, True, True, 0)
-        return box
+        # Ổ đĩa
+        c = self.card(p, "drive-harddisk", "Ổ đĩa & sức khỏe",
+                      "Đang đọc trạng thái…", right=self.arrow("storage"),
+                      keywords="ổ đĩa ssd nvme dung lượng smart lưu trữ")
+        self.refs["home_disk"] = c
 
-    def _install_quick(self):
-        selected = [item for chk, item in self.quick_checks if chk.get_active()]
-        if not selected:
-            self._set_text(self.tv_quick, "Chưa chọn app nào.")
-            return
-        steps = []
-        for name, kind, ident, _desc in selected:
-            if kind == "apt":
-                steps.append((
-                    f"Cài {name} (apt-get install -y {ident})",
-                    ["pkexec", "apt-get", "install", "-y", "--no-install-recommends", ident],
-                    1800,
-                ))
-            elif kind == "flatpak":
-                script = ("set -e; "
-                          "if ! command -v flatpak >/dev/null 2>&1; then "
-                          "apt-get update -y; DEBIAN_FRONTEND=noninteractive "
-                          "apt-get install -y flatpak; fi; "
-                          "flatpak remote-add --if-not-exists flathub "
-                          "https://flathub.org/repo/flathub.flatpakrepo; "
-                          f"flatpak install -y --noninteractive flathub {ident}")
-                steps.append((f"Cài {name} (flatpak {ident})",
-                              ["pkexec", "bash", "-c", script], 3600))
-        self._set_text(self.tv_quick, "Đang bắt đầu cài...\n")
-        self._run_bg(steps, lambda: self._set_text(self.tv_quick,
-                                                   self.tv_quick.get_buffer().props.text
-                                                   + "\n=== Xong. App đã cài có trong menu ứng dụng. ==="),
-                     self.tv_quick, [self.btn_quick_install])
+        # Bảo mật
+        c = self.card(p, "security-high", "Bảo mật",
+                      "Đang đọc trạng thái…", right=self.arrow("safety"),
+                      keywords="bảo mật tường lửa ufw apparmor clamav virus an toàn")
+        self.refs["home_sec"] = c
 
-    # ---------- TAB 3: Cập nhật ----------
-    def _tab_updates(self) -> Gtk.Widget:
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, border_width=12)
-        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        btn_new_update = Gtk.Button(label="Mở BytwX Update (khuyến nghị)")
-        btn_new_update.connect("clicked", lambda _b: self._launch("bytwx-update"))
-        row.pack_start(btn_new_update, False, False, 0)
-        self.btn_check = Gtk.Button(label="Kiểm tra cập nhật (APT)")
-        self.btn_upgrade = Gtk.Button(label="Nâng cấp APT")
-        self.btn_hold = Gtk.Button(label="Gói BytwX đang giữ")
-        self.btn_freshclam = Gtk.Button(label="Cập nhật DB ClamAV")
-        self.btn_check.connect("clicked", lambda _b: self._check_updates())
-        self.btn_upgrade.connect("clicked", lambda _b: self._confirm_upgrade())
-        self.btn_hold.connect("clicked", lambda _b: self._show_holds())
-        self.btn_freshclam.connect("clicked", lambda _b: self._update_clam_db())
-        for b in (self.btn_check, self.btn_upgrade, self.btn_hold, self.btn_freshclam):
-            row.pack_start(b, False, False, 0)
-        box.pack_start(row, False, False, 0)
-        lbl_tip = Gtk.Label(xalign=0, label=(
-            "Khuyến nghị dùng BytwX Update: cập nhật MỘT CHỖ gồm gói BytwX (GitHub Release + xác minh SHA256), "
-            "APT, Flatpak, firmware & ClamAV; có thanh tiến độ, lịch sử và tạm ẩn 7 ngày. "
-            "Các nút bên dưới chỉ là công cụ APT dự phòng."))
-        lbl_tip.set_line_wrap(True)
-        box.pack_start(lbl_tip, False, False, 0)
-        self.lbl_upd = Gtk.Label(xalign=0, label="Nhấn 'Kiểm tra cập nhật' để bắt đầu.")
-        box.pack_start(self.lbl_upd, False, False, 0)
-        self.lbl_clam = Gtk.Label(xalign=0, label=f"DB virus ClamAV: {clamav_db_status()}")
-        self.lbl_clam.set_line_wrap(True)
-        box.pack_start(self.lbl_clam, False, False, 0)
-        scroll, self.tv_upd = self._textview()
-        box.pack_start(scroll, True, True, 0)
-        return box
+        # Khôi phục
+        c = self.card(p, "document-open-recent", "Khôi phục",
+                      timeshift_summary(), right=self.arrow("safety"),
+                      keywords="khôi phục timeshift snapshot mốc sao lưu")
+        self.refs["home_ts"] = c
 
-    def _refresh_clam_label(self):
-        self.lbl_clam.set_text(f"DB virus ClamAV: {clamav_db_status()}")
+        # Wi-Fi
+        sw_net = Gtk.Switch()
+        sw_net.set_active(self._wifi_enabled())
+        sw_net.connect("state-set", self._on_wifi_switch, "network")
+        c = self.card(p, "network-wireless", "Wi-Fi",
+                      "Bật hoặc tắt sóng Wi-Fi.", right=sw_net,
+                      keywords="wifi wi-fi mạng không dây")
+        self.refs["home_wifi"] = sw_net
 
-    def _update_clam_db(self):
-        if self.busy:
-            return
-        if not shutil.which("freshclam"):
-            self.lbl_clam.set_text("DB virus ClamAV: ✗ chưa có lệnh freshclam (cần gói clamav-freshclam)")
-            return
-        self.lbl_upd.set_text("Đang cập nhật DB ClamAV lần đầu (~200–300 MB, có thể mất vài phút)...")
-        self._refresh_clam_label()
-        self._run_bg(
-            [("pkexec freshclam --stdout", ["pkexec", "freshclam", "--stdout"], 1800)],
-            self._after_freshclam, self.tv_upd,
-            [self.btn_check, self.btn_upgrade, self.btn_hold, self.btn_freshclam])
+        # Bluetooth
+        sw_bt = Gtk.Switch()
+        sw_bt.set_active(self._bt_enabled())
+        sw_bt.connect("state-set", self._on_bt_switch, "network")
+        self.card(p, "bluetooth", "Bluetooth",
+                  "Bật hoặc tắt Bluetooth (chuột, tai nghe, loa).", right=sw_bt,
+                  keywords="bluetooth bluetoothctl rfkill")
+        self.refs["home_bt"] = sw_bt
 
-    def _after_freshclam(self):
-        self._refresh_clam_label()
-        self.lbl_upd.set_text("Đã chạy freshclam. Xem kết quả trong khung log bên dưới.")
+        # Giao diện
+        c = self.card(p, "preferences-desktop-theme", "Giao diện",
+                      f"{'Tối' if detect_theme() == 'dark' else 'Sáng'} · "
+                      f"{LAYOUT_NAMES.get(detect_layout(), 'Windows 11')}",
+                      right=self.arrow("appearance"),
+                      keywords="giao diện theme sáng tối taskbar hiệu ứng")
+        self.refs["home_look"] = c
 
-    def _check_updates(self):
-        if self.busy:
-            return
-        self.lbl_upd.set_text("Đang kiểm tra… (apt-get update)")
+        # Hệ điều hành
+        c = self.card(p, "help-about", "Hệ điều hành",
+                      f"{os_pretty_name()} · Nhân Linux {kernel_release()}",
+                      right=self.arrow("system"),
+                      keywords="hệ điều hành phiên bản kernel linux thông tin")
+        self.refs["home_os"] = c
 
-        def done():
-            rc, out = run_cmd(["apt", "list", "--upgradable"], timeout=60)
-            lines = [l for l in out.splitlines() if "/" in l][1:] if rc == 0 else []
-            self.lbl_upd.set_text(f"Có {len(lines)} gói có thể nâng cấp." if rc == 0 else out)
-            self._set_text(self.tv_upd, "\n".join(lines) if lines else "(không có gì)")
+        # Tiện ích nhanh
+        self.card(p, "system-run", "Tiện ích nhanh",
+                  "DNS, mã QR Wi-Fi, quyền riêng tư, chơi game, tập trung, OCR.",
+                  right=self.arrow("network"), keywords="tiện ích dns qr ocr game tập trung")
+        self.card(p, "user-trash", "Dọn dẹp",
+                  "Dọn rác một chạm và xem thư mục nào đang chiếm ổ đĩa.",
+                  right=self.arrow("storage"), keywords="dọn dẹp rác cache ổ đĩa phân tích")
 
-        self._run_bg(
-            [("pkexec apt-get update", ["pkexec", "apt-get", "update"], 600)],
-            done, self.tv_upd,
-            [self.btn_check, self.btn_upgrade, self.btn_hold, self.btn_freshclam])
+    def _refresh_home(self):
+        try:
+            self.refs["home_upd"].set_desc(
+                "Gói BytwX, APT, Flatpak và dữ liệu virus — mở để kiểm tra.")
+            on, alg, size = zram_info()
+            if on:
+                self.refs["home_zram"].set_desc(
+                    f"zram đang bật · nén {alg or 'zstd'} · {human_size(size)}", "bx-ok")
+            else:
+                self.refs["home_zram"].set_desc("zram chưa hoạt động — bấm để xem chi tiết.", "bx-warn")
+            try:
+                du = shutil.disk_usage("/")
+                self.refs["home_disk"].set_desc(
+                    f"Còn trống {human_size(du.free)} / {human_size(du.total)} · bấm để xem chi tiết.")
+            except OSError:
+                pass
+            ufw = "Bật" if service_active("ufw") else "Tắt"
+            aa = "Bật" if self._apparmor_enabled() else "Tắt"
+            _, clam_desc = clamav_summary()
+            clam_txt = "ClamAV: đã có dữ liệu" if "chưa tải" not in clam_desc else "ClamAV: chưa tải dữ liệu"
+            self.refs["home_sec"].set_desc(f"Tường lửa: {ufw} · AppArmor: {aa} · {clam_txt}.",
+                                           "bx-ok" if ufw == "Bật" and aa == "Bật" else "bx-warn")
+            self.refs["home_ts"].set_desc(timeshift_summary())
+            self.refs["home_look"].set_desc(
+                f"{'Tối' if detect_theme() == 'dark' else 'Sáng'} · "
+                f"{LAYOUT_NAMES.get(detect_layout(), 'Windows 11')}")
+            self._refresh_failed_desc()
+        except Exception:  # noqa: BLE001
+            pass
 
-    def _confirm_upgrade(self):
-        if self.busy:
-            return
-        dlg = Gtk.MessageDialog(parent=self, message_type=Gtk.MessageType.QUESTION,
-                                text="Nâng cấp tất cả gói?", buttons=Gtk.ButtonsType.YES_NO)
-        dlg.format_secondary_text(
-            "Chạy 'apt-get upgrade -y' với quyền root.\n"
-            "Gói BytwX bị hold sẽ KHÔNG bị ghi đè.")
-        ok = dlg.run() == Gtk.ResponseType.YES
-        dlg.destroy()
-        if not ok:
-            return
-        steps = []
-        if shutil.which("timeshift"):
-            dlg2 = Gtk.MessageDialog(
-                parent=self, message_type=Gtk.MessageType.QUESTION,
-                text="Tạo snapshot Timeshift trước khi nâng cấp?",
-                buttons=Gtk.ButtonsType.YES_NO)
-            dlg2.format_secondary_text(
-                "Khuyến nghị: có snapshot để quay lại nếu bản cập nhật lớn gây lỗi.\n"
-                "Mất thêm vài phút; snapshot lưu ở phân vùng bạn đã cấu hình trong Timeshift.")
-            snap = dlg2.run() == Gtk.ResponseType.YES
-            dlg2.destroy()
-            if snap:
-                steps.append(("pkexec timeshift --create --comments 'BytwX Center: trước nâng cấp'",
-                              ["pkexec", "timeshift", "--create", "--comments",
-                               "BytwX Center: trước nâng cấp"], 1800))
-        steps.append(("pkexec apt-get -y upgrade", ["pkexec", "apt-get", "-y", "upgrade"], 3600))
-        self.lbl_upd.set_text("Đang nâng cấp… có thể mất vài phút.")
-        self._run_bg(steps, lambda: self.lbl_upd.set_text(
-            "Xong. Kiểm tra lại bằng 'Kiểm tra cập nhật'."),
-            self.tv_upd,
-            [self.btn_check, self.btn_upgrade, self.btn_hold, self.btn_freshclam])
+    # ---------- TRANG 2: HỆ THỐNG ----------
+    def _build_system(self):
+        p = "system"
+        self._new_page(p, "Hệ thống", "Thông tin máy, bộ nhớ nén zram và các dịch vụ nền.")
 
-    def _show_holds(self):
-        rc, out = run_cmd(["apt-mark", "showhold"])
-        text = out if out else "(không có gói nào bị hold)"
-        self._set_text(self.tv_upd,
-                       "Gói đang bị hold — apt upgrade không ghi đè:\n" + text)
-        self.lbl_upd.set_text("Gói hold thường là các gói BytwX tự build.")
+        c = self.card(p, "help-about", "Thông tin hệ thống",
+                      f"{os_pretty_name()} · Nhân Linux {kernel_release()}",
+                      right=self.button("Xem chi tiết", lambda b: self._show_sysinfo(b)),
+                      keywords="thông tin hệ thống phiên bản kernel os gpu cảm biến nhiệt độ")
+        self.refs["sys_info"] = c
 
-    # ---------- TAB 4: Dịch vụ nền ----------
-    def _tab_services(self) -> Gtk.Widget:
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, border_width=12)
-        lbl = Gtk.Label(xalign=0, label="Bật/tắt dịch vụ nền để giảm RAM. "
-                                        "Không đụng NetworkManager, PipeWire/PulseAudio, D-Bus, LightDM.")
-        lbl.set_line_wrap(True)
-        box.pack_start(lbl, False, False, 0)
+        # zram
+        on, alg, size = zram_info()
+        zdesc = (f"zram đang bật · nén {alg or 'zstd'} · {human_size(size)}"
+                 if on else "zram chưa hoạt động")
+        if service_exists("zramswap.service"):
+            sw = Gtk.Switch()
+            sw.set_active(service_enabled("zramswap.service"))
+            sw.connect("state-set", self._on_service_switch, p, "zramswap.service")
+            right = [self.state_label("Đang bật" if on else "Chưa bật",
+                                      "bx-ok" if on else "bx-warn"), sw]
+        else:
+            right = [self.state_label("Chưa cài zram-tools", "bx-warn")]
+        self.card(p, "media-flash", "Bộ nhớ nén zram", zdesc, right=right,
+                  keywords="zram swap bộ nhớ nén ram zram-tools")
+
+        c = self.card(p, "utilities-system-monitor", "Dịch vụ lỗi",
+                      "Đang kiểm tra…",
+                      right=self.button("Xem", lambda b: self._show_failed(b)),
+                      keywords="dịch vụ lỗi systemctl failed systemd grub live usb")
+        self.refs["sys_failed"] = c
+
+        c = self.card(p, "video-display", "GPU & cảm biến nhiệt",
+                      "Card đồ họa, driver đang dùng và nhiệt độ (nếu có cảm biến).",
+                      right=self.button("Xem chi tiết", lambda b: self._show_hardware(b)),
+                      keywords="gpu vga card đồ họa driver nhiệt độ sensors lm-sensors")
+        self.refs["sys_gpu"] = c
+
+        self.card(p, "document-save-as", "Dọn nhân Linux cũ",
+                  "Giữ tối đa 2 nhân gần nhất để tiết kiệm dung lượng /boot.",
+                  right=self.button("Dọn ngay", lambda b: self._prune_kernels(b)),
+                  keywords="kernel nhân linux cũ dọn boot bytwx-prune-kernels")
+
+        self.card(p, "preferences-system", "Cài đặt XFCE đầy đủ",
+                  "Mở trình quản lý cài đặt gốc của XFCE (màn hình, bàn phím, chuột…).",
+                  right=self.button("Mở", lambda _b: self._launch("xfce4-settings-manager", p)),
+                  keywords="xfce cài đặt màn hình bàn phím chuột âm thanh")
+
         for unit, desc in self.SERVICES:
-            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-            row.pack_start(Gtk.Label(label=unit, xalign=0), False, False, 0)
-            lab_state = Gtk.Label(xalign=0, label="")
-            lab_state.set_size_request(170, -1)
-            row.pack_start(lab_state, False, False, 0)
+            exists = service_exists(unit)
             sw = Gtk.Switch()
             sw.set_active(service_enabled(unit))
-            sw.connect("state-set", self._on_service_toggled, unit, sw, lab_state)
-            row.pack_start(sw, False, False, 0)
-            row.pack_start(Gtk.Label(label=desc, xalign=0), True, True, 0)
-            self._svc_rows.append((unit, sw, lab_state))
-            box.pack_start(row, False, False, 0)
-        self.lbl_svc = Gtk.Label(xalign=0, label="Trạng thái thay đổi sẽ hiện ở đây.")
-        self.lbl_svc.set_line_wrap(True)
-        box.pack_start(self.lbl_svc, False, False, 0)
-        self._refresh_services_labels()
-        return box
+            sw.set_sensitive(exists)
+            if exists:
+                sw.connect("state-set", self._on_service_switch, p, unit)
+            self.card(p, "system-run" if "timer" in unit else "preferences-system-services",
+                      unit, desc if exists else desc + " (chưa cài)",
+                      right=sw, keywords=f"dịch vụ nền service {unit} {desc}")
 
-    def _refresh_services_labels(self):
-        self._svc_guard = True
-        for unit, sw, lab in self._svc_rows:
-            enabled = service_enabled(unit)
-            sw.set_active(enabled)
-            active = service_active(unit)
-            lab.set_text(("đang bật" if enabled else "đang tắt") +
-                         (" · chạy" if active else ""))
-        self._svc_guard = False
+    def _show_sysinfo(self, btn):
+        page = "system"
+        self.pages[page]["tv"].get_buffer().set_text("")
+        self._append(page, "$ Thông tin hệ thống\n", expand=True)
+        self._collect_system(include_gpu=False)
 
-    def _on_service_toggled(self, switch, state, unit, sw, lab):
-        if self._svc_guard:
-            return False
-        verb = ["enable", "--now"] if state else ["disable", "--now"]
-
-        def worker():
-            rc, out = run_cmd(["pkexec", "systemctl"] + verb + [unit], timeout=120)
-
-            def done():
-                self._refresh_services_labels()
-                self.lbl_svc.set_text(
-                    f"{unit}: {'ĐÃ BẬT' if state else 'ĐÃ TẮT'}" if rc == 0
-                    else f"{unit}: lỗi — {out}")
-
-            GLib.idle_add(done)
-
-        threading.Thread(target=worker, daemon=True).start()
-        return False  # để GTK tự đổi trạng thái công tắc ngay
-
-    # ---------- TAB 5: Khôi phục ----------
-    def _tab_recovery(self) -> Gtk.Widget:
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, border_width=12)
-        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        self.btn_snapshot = Gtk.Button(label="Tạo snapshot ngay")
-        self.btn_list = Gtk.Button(label="Danh sách snapshot")
-        self.btn_ts = Gtk.Button(label="Mở Timeshift (đầy đủ)")
-        self.btn_snapshot.connect("clicked", lambda _b: self._timeshift_create())
-        self.btn_list.connect("clicked", lambda _b: self._timeshift_list())
-        self.btn_ts.connect("clicked", lambda _b: self._launch("timeshift-gtk"))
-        for b in (self.btn_snapshot, self.btn_list, self.btn_ts):
-            row.pack_start(b, False, False, 0)
-        box.pack_start(row, False, False, 0)
-        # Sửa lỗi gói 1 chạm (0.4): dpkg dở cài / apt -f install / dọn lock an toàn
-        row2 = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        self.btn_repair = Gtk.Button(label="Khôi phục / Sửa lỗi gói")
-        self.btn_repair.set_tooltip_text(
-            "dpkg --configure -a + apt-get -f install + dọn lock APT (chỉ khi không có tiến trình apt đang chạy)")
-        self.btn_repair.connect("clicked", lambda _b: self._repair_packages())
-        row2.pack_start(self.btn_repair, False, False, 0)
-        self.lbl_repair = Gtk.Label(xalign=0)
-        row2.pack_start(self.lbl_repair, True, True, 0)
-        box.pack_start(row2, False, False, 0)
-        self.lbl_rec = Gtk.Label(xalign=0)
-        box.pack_start(self.lbl_rec, False, False, 0)
-        scroll, self.tv_rec = self._textview()
-        self.tv_rec.get_buffer().set_text(
-            "HƯỚNG DẪN CỨU HỘ\n"
-            "1) Hệ thống còn boot được: tạo snapshot + cài lại gói lỗi.\n"
-            "2) Không boot được: vào GRUB > 'Advanced options' > Recovery mode.\n"
-            "3) Hỏng nặng: boot Live USB BytwX, khôi phục snapshot Timeshift\n"
-            "   (chức năng Restore trong Timeshift trên Live).\n"
-            "4) Lệnh hữu ích khi chroot: mount /dev/sdXN /mnt; for d in dev proc sys;\n"
-            "   do mount --bind /$d /mnt/$d; done; chroot /mnt.\n")
-        box.pack_start(scroll, True, True, 0)
-        self.lbl_rec.set_text("Timeshift: " +
-                              ("có sẵn ✓" if shutil.which("timeshift") else "chưa cài"))
-        return box
-
-    def _timeshift_create(self):
-        if not shutil.which("timeshift"):
-            self.lbl_rec.set_text("[!] Cần cài gói 'timeshift'.")
-            return
-        self.lbl_rec.set_text("Đang tạo snapshot (vài phút)…")
-        self._run_bg(
-            [("pkexec timeshift --create --comments 'BytwX Center'",
-              ["pkexec", "timeshift", "--create", "--comments", "BytwX Center"], 1800)],
-            lambda: self.lbl_rec.set_text("Xong. Xem danh sách để chắc chắn có snapshot mới."),
-            self.tv_rec, [self.btn_snapshot, self.btn_list, self.btn_ts])
-
-    def _timeshift_list(self):
-        if not shutil.which("timeshift"):
-            self.lbl_rec.set_text("[!] Cần cài gói 'timeshift'.")
-            return
-        self._run_bg(
-            [("pkexec timeshift --list", ["pkexec", "timeshift", "--list"], 120)],
-            lambda: self.lbl_rec.set_text("Đã liệt kê snapshot."),
-            self.tv_rec, [self.btn_snapshot, self.btn_list, self.btn_ts])
-
-    def _repair_packages(self):
-        """Phòng khi mất mạng/tắt máy ngang lúc update: dpkg dở cài + apt -f + dọn lock."""
-        if not shutil.which("dpkg"):
-            self.lbl_repair.set_text("[!] Không có dpkg (không phải Linux?).")
-            return
-        self.busy = True
-        self.btn_repair.set_sensitive(False)
-        self.lbl_repair.set_text("Đang sửa… (hỏi quyền quản trị)")
-        buf = self.tv_rec.get_buffer()
-        buf.insert(buf.get_end_iter(), "\n=== Sửa lỗi gói (dpkg --configure -a + apt -f install) ===\n")
-
-        def worker():
-            # Chỉ xóa lock khi KHÔNG có tiến trình apt/dpkg đang chạy (an toàn tuyệt đối)
-            script = (
-                "if pgrep -x apt >/dev/null || pgrep -x apt-get >/dev/null || pgrep -x dpkg >/dev/null; then "
-                "echo 'Có tiến trình apt/dpkg đang chạy — HỦY (chờ xong rồi sửa).'; exit 3; fi; "
-                "rm -f /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock /var/cache/apt/archives/lock /var/lib/apt/lists/lock; "
-                "dpkg --configure -a; "
-                "DEBIAN_FRONTEND=noninteractive apt-get -f install -y"
-            )
-            rc, out = run_cmd(["pkexec", "bash", "-c", script], timeout=1800)
-            GLib.idle_add(self._repair_done, rc, out)
-
-        threading.Thread(target=worker, daemon=True).start()
-
-    def _repair_done(self, rc, out):
-        buf = self.tv_rec.get_buffer()
-        buf.insert(buf.get_end_iter(), (out or "(không có output)") + f"\n[mã {rc}]\n")
-        self.busy = False
-        self.btn_repair.set_sensitive(True)
-        if rc == 0:
-            self.lbl_repair.set_text("✓ Đã sửa xong — chạy lại BytwX Update nếu cần.")
-        elif rc == 3:
-            self.lbl_repair.set_text("⚠ Có tiến trình apt/dpkg đang chạy — chờ xong rồi thử lại.")
-        else:
-            self.lbl_repair.set_text(f"Sửa chưa xong (mã {rc}) — xem Nhật ký.")
-        return False
-
-    # ---------- TAB: Tiện ích (bytwx-extras) ----------
-    def _tab_utilities(self) -> Gtk.Widget:
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, border_width=12)
-
-        def card(title: str, desc: str, buttons: list[tuple[str, str, list[str], str]]) -> Gtk.Widget:
-            """(nhãn, tooltip, [lệnh], gói cần) — chạy nền, log ra tv_utils."""
-            c = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-            c.get_style_context().add_class("card")
-            t = Gtk.Label(xalign=0)
-            t.set_markup(f"<b>{title}</b>  <small>— {desc}</small>")
-            c.pack_start(t, False, False, 0)
-            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-            for label, tooltip, cmd, need in buttons:
-                b = Gtk.Button(label=label)
-                b.set_tooltip_text(tooltip)
-                b.connect("clicked", self._on_util, cmd, need, label)
-                row.pack_start(b, False, False, 0)
-            c.pack_start(row, False, False, 0)
-            return c
-
-        box.pack_start(card(
-            "Đổi DNS 1 chạm", "Cloudflare (1.1.1.1) · Quad9 (chặn web độc) · AdGuard (chặn quảng cáo)",
-            [("Mặc định", "Trả về DNS tự động (DHCP)", ["bytwx-dns", "set", "default"], "bytwx-dns"),
-             ("Cloudflare", "1.1.1.1 — nhanh, tôn trọng riêng tư", ["bytwx-dns", "set", "cloudflare"], "bytwx-dns"),
-             ("Quad9", "9.9.9.9 — chặn web độc", ["bytwx-dns", "set", "quad9"], "bytwx-dns"),
-             ("AdGuard", "94.140.14.14 — chặn quảng cáo", ["bytwx-dns", "set", "adguard"], "bytwx-dns"),
-             ("Xem DNS", "DNS hiện tại", ["bytwx-dns", "status"], "bytwx-dns")]), False, False, 0)
-
-        box.pack_start(card(
-            "Chia sẻ Wi-Fi bằng mã QR", "Điện thoại quét là vào mạng, không cần gõ mật khẩu",
-            [("Tạo mã QR", "Hiện QR của Wi-Fi đang kết nối", ["bytwx-wifi-qr"], "bytwx-wifi-qr")]),
-            False, False, 0)
-
-        box.pack_start(card(
-            "Quyền riêng tư nhanh", "Tắt/mở Micro · Camera · Bluetooth trong 1 cửa sổ",
-            [("Công tắc riêng tư", "Mở bytwx-privacy", ["bytwx-privacy"], "bytwx-privacy")]),
-            False, False, 0)
-
-        box.pack_start(card(
-            "Chế độ Game / Tập trung", "Boost: hiệu năng + tắt hiệu ứng + không làm phiền · Tập trung: hẹn giờ 25/50 phút",
-            [("Bật Game", "Hiệu năng cao, tắt picom, tắt thông báo", ["bytwx-boost", "on"], "bytwx-boost"),
-             ("Tắt Game", "Trả lại như cũ", ["bytwx-boost", "off"], "bytwx-boost"),
-             ("Tập trung 25'", "Tắt thông báo 25 phút rồi tự bật lại", ["bytwx-focus", "on", "25"], "bytwx-focus"),
-             ("Tập trung 50'", "Tắt thông báo 50 phút rồi tự bật lại", ["bytwx-focus", "on", "50"], "bytwx-focus"),
-             ("Hủy tập trung", "Bật lại thông báo ngay", ["bytwx-focus", "off"], "bytwx-focus")]),
-            False, False, 0)
-
-        box.pack_start(card(
-            "Tiện tích làm việc", "Tìm kiếm Spotlight (Alt+Space) · OCR chữ từ màn hình · Clipboard · Phím tắt",
-            [("Spotlight", "Mở thanh tìm kiếm", ["bytwx-spotlight"], "bytwx-spotlight"),
-             ("OCR màn hình", "Chọn vùng → copy chữ (Việt/Anh)", ["bytwx-ocr"], "bytwx-ocr"),
-             ("Clipboard", "Lịch sử clipboard (Super+V)", ["bytwx-clipboard"], "bytwx-clipboard"),
-             ("Phím tắt", "Bảng phím tắt BytwX", ["bytwx-shortcuts"], "bytwx-shortcuts")]),
-            False, False, 0)
-
-        box.pack_start(card(
-            "Ổ đĩa & dọn dẹp", "Xem thư mục nào đang ăn hết ổ 240 GB",
-            [("Phân tích dung lượng", "Mở bytwx-analyze-disk (baobab/ncdu)", ["bytwx-analyze-disk", "/"],
-              "bytwx-analyze-disk")]), False, False, 0)
-
-        self.lbl_util = Gtk.Label(xalign=0, label="Mọi tiện ích chạy nền — thiếu gói nào sẽ hiện hướng dẫn ở Nhật ký.")
-        box.pack_start(self.lbl_util, False, False, 0)
-        scroll, self.tv_utils = self._textview()
-        box.pack_start(scroll, True, True, 0)
-        return box
-
-    def _on_util(self, btn, cmd: list[str], need: str, label: str):
-        if self.busy:
-            return
-        if need and not shutil.which(cmd[0]):
-            hint = {
-                "bytwx-dns": "bytwx-dns (gói bytwx-extras)",
-                "bytwx-wifi-qr": "bytwx-wifi-qr (bytwx-extras) + qrencode",
-                "bytwx-privacy": "bytwx-privacy (bytwx-extras)",
-                "bytwx-boost": "bytwx-boost (bytwx-extras)",
-                "bytwx-focus": "bytwx-focus (bytwx-extras)",
-                "bytwx-spotlight": "bytwx-spotlight (bytwx-extras) + rofi",
-                "bytwx-ocr": "bytwx-ocr (bytwx-extras) + tesseract-ocr-vie",
-                "bytwx-clipboard": "bytwx-clipboard (bytwx-extras) + xfce4-clipman-plugin",
-                "bytwx-shortcuts": "bytwx-shortcuts (bytwx-extras)",
-                "bytwx-analyze-disk": "bytwx-analyze-disk (bytwx-extras) hoặc baobab",
-            }.get(need, need)
-            self._set_text(self.tv_utils,
-                           f"[!] Thiếu {hint}. Cài gói bytwx-extras (và phần mềm phụ) qua BytwX Update / Cài nhanh.")
-            return
-        self.busy = True
-        btn.set_sensitive(False)
-        self.lbl_util.set_text(f"Đang chạy: {label}…")
-        buf = self.tv_utils.get_buffer()
-        buf.insert(buf.get_end_iter(), f"\n$ {label}\n")
-
-        def worker():
-            try:
-                rc, out = run_cmd(cmd, timeout=120)
-                GLib.idle_add(self._util_done, btn, rc, out, label)
-            except Exception as exc:  # noqa: BLE001
-                GLib.idle_add(self._util_done, btn, 1, str(exc), label)
-
-        threading.Thread(target=worker, daemon=True).start()
-
-    def _util_done(self, btn, rc, out, label):
-        buf = self.tv_utils.get_buffer()
-        buf.insert(buf.get_end_iter(), (out or "(không có output)") + f"\n[mã {rc}]\n")
-        btn.set_sensitive(True)
-        self.busy = False
-        if rc == 0:
-            self.lbl_util.set_text(f"Xong: {label} ✓")
-        else:
-            self.lbl_util.set_text(f"{label}: chưa xong (mã {rc}) — xem Nhật ký.")
-        return False
-
-    # ---------- TAB 6: Hệ thống ----------
-    def _tab_system(self) -> Gtk.Widget:
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, border_width=12)
-        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        btn_reload = Gtk.Button(label="Làm mới")
-        row.pack_start(btn_reload, False, False, 0)
-        box.pack_start(row, False, False, 0)
-        scroll, self.tv_sys = self._textview()
-        box.pack_start(scroll, True, True, 0)
-        btn_reload.connect("clicked", lambda _b: self._refresh_system())
-        self._refresh_system()
-        return box
-
-    def _refresh_system(self):
-        parts = [f"Hệ điều hành : {os_pretty_name()}"]
-        rc, out = run_cmd(["zramctl"])
-        parts.append("--- zram (swap nén trên RAM) ---")
-        parts.append(out if rc == 0 and out else "zram chưa hoạt động")
+    def _collect_system(self, include_gpu=True):
+        """Ghi thông tin kỹ thuật vào Nhật ký của trang Hiện tại (ẩn trong Xem chi tiết)."""
+        page = "system"
+        parts = [f"Hệ điều hành : {os_pretty_name()}",
+                 f"Nhân Linux   : {kernel_release()}",
+                 f"Máy ảo       : {'có' if is_vm() else 'không'}"]
         try:
-            with open("/proc/sys/vm/swappiness", encoding="utf-8") as fh:
-                parts.append(f"vm.swappiness = {fh.read().strip()}")
-            with open("/proc/sys/vm/page-cluster", encoding="utf-8") as fh:
-                parts.append(f"vm.page-cluster = {fh.read().strip()}")
-        except OSError:
+            up = float(open("/proc/uptime", encoding="utf-8").read().split()[0])
+            parts.append(f"Đã hoạt động : {int(up // 3600)} giờ {int((up % 3600) // 60)} phút")
+        except (OSError, ValueError):
             pass
-        # GPU (lspci) — thông tin nhanh card đồ họa + driver đang dùng
-        parts.append("\n--- GPU / đồ họa ---")
+        parts.append("\n--- zram (swap nén trên RAM) ---")
+        rc, out = run_cmd(["zramctl"], timeout=8)
+        parts.append(out if rc == 0 and out else "zram chưa hoạt động")
+        for f, name in (("/proc/sys/vm/swappiness", "vm.swappiness"),
+                        ("/proc/sys/vm/page-cluster", "vm.page-cluster"),
+                        ("/proc/sys/vm/vfs_cache_pressure", "vm.vfs_cache_pressure")):
+            try:
+                parts.append(f"{name} = {open(f, encoding='utf-8').read().strip()}")
+            except OSError:
+                pass
+        parts.append("\n--- Dịch vụ then chốt ---")
+        for unit in ("NetworkManager", "pipewire", "pulseaudio", "dbus", "lightdm",
+                     "bluetooth", "ufw", "apparmor"):
+            if service_active(unit):
+                parts.append(f"  {unit}: chạy ✓")
+        failed = failed_units()
+        real_failed = [u for u in failed if u not in IGNORED_FAILED_UNITS]
+        parts.append(f"\nDịch vụ lỗi (systemctl --failed): {len(real_failed)}")
+        if len(real_failed) != len(failed):
+            parts.append("  (grub-initrd-fallback.service / grub2-common.service báo lỗi trên Live USB "
+                         "là bình thường — đã ẩn khỏi bộ đếm.)")
+        parts.extend("  " + u for u in failed)
+        self._append(page, "\n".join(parts) + "\n")
+        if include_gpu:
+            self._append_gpu()
+
+    def _append_gpu(self):
+        parts = ["\n--- GPU / đồ họa ---"]
         if shutil.which("lspci"):
             rc, out = run_cmd(["lspci", "-nnk"], timeout=10)
             if rc == 0:
                 blocks = out.split("\n\n")
-                gpu_blocks = [b for b in blocks if re.search(r"VGA compatible|3D controller|Display controller", b)]
-                parts.extend(gpu_blocks[:4] if gpu_blocks else ["(không thấy GPU rời/onboard qua lspci)"])
+                gpu_blocks = [b for b in blocks if re.search(
+                    r"VGA compatible|3D controller|Display controller", b)]
+                parts.extend(gpu_blocks[:4] if gpu_blocks else ["(không thấy GPU qua lspci)"])
         else:
-            parts.append("lspci chưa cài (gói pciutils)")
-        # Sức khỏe SSD/NVMe (SMART) — cần smartmontools + quyền đọc thiết bị block
-        parts.append("\n--- Sức khỏe ổ cứng (SMART) ---")
-        if not shutil.which("smartctl"):
-            parts.append("smartctl chưa cài (gói smartmontools) — cài để xem tuổi thọ SSD/NVMe")
-        else:
-            devs = sorted(set(glob.glob("/dev/nvme?n1") + glob.glob("/dev/sd[a-z]")))
-            if not devs:
-                parts.append("(không thấy ổ /dev/sdX hoặc /dev/nvmeXn1)")
-            for dev in devs:
-                rc, out = run_cmd(["smartctl", "-H", "-A", dev], timeout=10)
-                lines = out.splitlines()
-                health = next((l.strip() for l in lines if "overall-health" in l.lower()
-                               or "SMART Health Status" in l), "")
-                temp = next((l.strip() for l in lines if l.strip().startswith("Temperature:")), "")
-                life = next((l.strip() for l in lines
-                             if re.search(r"Percentage Used|Wear_Leveling_Count|Media_Wearout_Indicator", l)), "")
-                if rc in (0, 4, 64) and (health or life or temp):
-                    detail = " · ".join(x for x in (
-                        health.replace("SMART overall-health self-assessment test result: ", "Tình trạng: "),
-                        life, temp) if x)
-                    parts.append(f"  {dev}: {detail}")
-                elif rc == 127:
-                    parts.append(f"  {dev}: không chạy được smartctl")
-                else:
-                    parts.append(f"  {dev}: không đọc được SMART (cần chạy bằng quyền root hoặc ổ ảo hóa không hỗ trợ)")
+            parts.append("lspci chưa cài (gói pciutils).")
         parts.append("\n--- Nhiệt độ (lm-sensors) ---")
         if shutil.which("sensors"):
             rc, out = run_cmd(["sensors"], timeout=10)
             parts.append(out if rc == 0 and out else "(không đọc được cảm biến)")
         else:
-            parts.append("sensors chưa cài (gói lm-sensors)")
-        parts.append("\n--- Dịch vụ then chốt ---")
-        for unit in ("NetworkManager", "pipewire", "pulseaudio", "dbus",
-                     "lightdm", "bluetooth", "ufw", "apparmor"):
-            if service_active(unit):
-                parts.append(f"  {unit}: chạy ✓")
-        rc, out = run_cmd(["systemctl", "--failed", "--no-legend"])
-        failed = [l for l in out.splitlines() if l.strip()] if rc == 0 else []
-        parts.append(f"\nDịch vụ lỗi (systemctl --failed): {len(failed)}")
-        parts.extend("  " + l for l in failed)
-        self._set_text(self.tv_sys, "\n".join(parts))
+            parts.append("sensors chưa cài (gói lm-sensors).")
+        self._append("system", "\n".join(parts) + "\n")
+
+    def _show_failed(self, btn):
+        page = "system"
+        self.pages[page]["tv"].get_buffer().set_text("")
+        failed = failed_units()
+        real = [u for u in failed if u not in IGNORED_FAILED_UNITS]
+        text = ["$ systemctl --failed", f"Tổng: {len(failed)} · sau khi ẩn grub-* (Live USB): {len(real)}"]
+        if len(real) != len(failed):
+            text.append("Lưu ý: grub-initrd-fallback.service / grub2-common.service báo lỗi trên "
+                        "Live USB là bình thường, không phải sự cố.")
+        text.extend("  " + u for u in failed) if failed else text.append("  (không có dịch vụ lỗi)")
+        self._append(page, "\n".join(text) + "\n", expand=True)
+        self._refresh_failed_desc()
+
+    def _refresh_failed_desc(self):
+        failed = failed_units()
+        real = [u for u in failed if u not in IGNORED_FAILED_UNITS]
+        if not failed:
+            self.refs["sys_failed"].set_desc("Không có dịch vụ nào bị lỗi.", "bx-ok")
+        elif not real:
+            self.refs["sys_failed"].set_desc(
+                "Chỉ có grub-initrd-fallback / grub2-common báo lỗi — bình thường trên Live USB.",
+                "bx-ok")
+        else:
+            self.refs["sys_failed"].set_desc(
+                f"{len(real)} dịch vụ lỗi — bấm Xem để đọc chi tiết.", "bx-warn")
+
+    def _show_hardware(self, btn):
+        page = "system"
+        self.pages[page]["tv"].get_buffer().set_text("")
+        self._append(page, "$ lspci -nnk · sensors\n", expand=True)
+        self._append_gpu()
+
+    def _prune_kernels(self, btn):
+        if not shutil.which("bytwx-prune-kernels"):
+            self._append("system", "\n[!] Chưa có lệnh bytwx-prune-kernels (thuộc BytwX-OS).\n")
+            return
+        if not self.ask("Dọn nhân Linux cũ?",
+                        "Giữ tối đa 2 nhân gần nhất, gỡ các nhân cũ hơn cùng gói headers tương ứng.\n"
+                        "Nhân đang chạy không bao giờ bị gỡ."):
+            return
+        self.run_async("system", "pkexec bytwx-prune-kernels",
+                       ["pkexec", "bytwx-prune-kernels"], btn=btn, timeout=600,
+                       lock_id="prune")
+
+    # ---------- TRANG 3: CÁ NHÂN HÓA ----------
+    def _build_appearance(self):
+        p = "appearance"
+        self._new_page(p, "Cá nhân hóa", "Taskbar, hiệu ứng, sáng/tối, phím tắt và hình nền.")
+
+        # Bố cục taskbar
+        lay = detect_layout()
+        c = self.card(p, "preferences-desktop-layout", "Bố cục taskbar",
+                      f"Đang dùng: {LAYOUT_NAMES.get(lay, lay)}",
+                      right=[
+                          self.button("Win11", lambda b: self._apply_layout(b, "win11")),
+                          self.button("Docklike", lambda b: self._apply_layout(b, "docklike")),
+                          self.button("Truyền thống", lambda b: self._apply_layout(b, "traditional")),
+                      ], keywords="taskbar bố cục layout win11 docklike truyền thống panel")
+        self.refs["look_layout"] = c
+
+        # Hiệu ứng
+        eff = detect_effects()
+        c = self.card(p, "applications-graphics", "Hiệu ứng cửa sổ",
+                      f"Đang dùng: {EFFECTS_NAMES.get(eff, eff)}",
+                      right=self.button("Chuyển chế độ", lambda b: self._cycle_effects(b)),
+                      keywords="hiệu ứng picom blur mượt nhẹ bóng đổ compositor")
+        self.refs["look_effects"] = c
+
+        # Sáng / Tối
+        c = self.card(p, "preferences-desktop-theme", "Chế độ Sáng / Tối",
+                      f"Đang dùng: {'Tối (Fluent Dark)' if detect_theme() == 'dark' else 'Sáng (Fluent Light)'}",
+                      right=[
+                          self.button("Tối", lambda b: self._apply_mode(b, "dark")),
+                          self.button("Sáng", lambda b: self._apply_mode(b, "light")),
+                      ], keywords="sáng tối theme dark light giao diện fluent")
+        self.refs["look_theme"] = c
+
+        # Hình nền & desktop
+        self.card(p, "preferences-desktop-wallpaper", "Hình nền & biểu tượng Desktop",
+                  "Áp dụng lại hình nền BytwX cho đúng mọi màn hình.",
+                  right=self.button("Áp dụng lại", lambda b: self._apply_wallpaper(b)),
+                  keywords="hình nền wallpaper desktop nền biểu tượng")
+
+        # Phím tắt
+        self.card(p, "input-keyboard", "Phím tắt BytwX",
+                  "Xem bảng phím tắt nhanh (Super + /).",
+                  right=self.button("Xem", lambda b: self._run_tool(b, "appearance", "bytwx-shortcuts")),
+                  keywords="phím tắt shortcut keyboard super")
+
+        # Font & cỡ chữ (XFCE)
+        self.card(p, "preferences-desktop-font", "Phông chữ & giao diện XFCE",
+                  "Chỉnh phông chữ, thanh tiêu đề, cửa sổ bằng trình cài đặt XFCE.",
+                  right=self.button("Mở", lambda _b: self._launch("xfce4-appearance-settings", p)),
+                  keywords="phông chữ font giao diện xfce appearance theme")
+
+        # Desktop icons settings wrap
+        self.card(p, "preferences-desktop-icons", "Biểu tượng trên Desktop",
+                  "Điều chỉnh kích thước, kiểu sắp xếp biểu tượng nền.",
+                  right=self.button("Mở", lambda _b: self._launch("xfdesktop-settings", p)),
+                  keywords="biểu tượng desktop icon xfdesktop")
+
+    def _apply_layout(self, btn, mode):
+        if not shutil.which("bytwx-layout"):
+            self._append("appearance", "\n[!] Chưa có lệnh bytwx-layout (thuộc BytwX-Desktop).\n")
+            return
+        # bytwx-layout là lệnh người dùng, không cần root
+        self.run_async("appearance", f"bytwx-layout {mode}", ["bytwx-layout", mode],
+                       btn=btn, timeout=40, lock_id="layout",
+                       after=lambda rc, out: self._layout_done(rc, mode))
+
+    def _layout_done(self, rc, mode):
+        if rc == 0:
+            self.refs["look_layout"].set_desc(
+                f"Đang dùng: {LAYOUT_NAMES.get(mode, mode)} · đã áp dụng.", "bx-ok")
+        else:
+            self.refs["look_layout"].set_desc("Chưa đổi được bố cục — xem Xem chi tiết.", "bx-bad")
+
+    def _cycle_effects(self, btn):
+        if not shutil.which("bytwx-effects"):
+            self._append("appearance", "\n[!] Chưa có lệnh bytwx-effects (thuộc BytwX-Desktop).\n")
+            return
+        cur = detect_effects()
+        nxt = {"light": "smooth", "smooth": "blur", "blur": "light"}[cur]
+        self.run_async("appearance", f"bytwx-effects {nxt}", ["bytwx-effects", nxt],
+                       btn=btn, timeout=40, lock_id="effects",
+                       after=lambda rc, out: self._effects_done(rc, nxt))
+
+    def _effects_done(self, rc, mode):
+        if rc == 0:
+            self.refs["look_effects"].set_desc(
+                f"Đang dùng: {EFFECTS_NAMES.get(mode, mode)} · đã áp dụng.", "bx-ok")
+        else:
+            self.refs["look_effects"].set_desc("Chưa đổi được hiệu ứng — xem Xem chi tiết.", "bx-bad")
+
+    def _apply_mode(self, btn, mode):
+        if not shutil.which("bytwx-layout"):
+            self._append("appearance", "\n[!] Chưa có lệnh bytwx-layout (thuộc BytwX-Desktop).\n")
+            return
+        self.run_async("appearance", f"bytwx-layout {mode}", ["bytwx-layout", mode],
+                       btn=btn, timeout=40, lock_id="mode",
+                       after=lambda rc, out: self._mode_done(rc, mode))
+
+    def _mode_done(self, rc, mode):
+        if rc == 0:
+            self.refs["look_theme"].set_desc(
+                f"Đang dùng: {'Tối (Fluent Dark)' if mode == 'dark' else 'Sáng (Fluent Light)'} · đã áp dụng.",
+                "bx-ok")
+        else:
+            self.refs["look_theme"].set_desc("Chưa đổi được chế độ — xem Xem chi tiết.", "bx-bad")
+
+    def _apply_wallpaper(self, btn):
+        if not shutil.which("bytwx-desktop-fallback"):
+            self._append("appearance", "\n[!] Chưa có lệnh bytwx-desktop-fallback (thuộc BytwX-Desktop).\n")
+            return
+        self.run_async("appearance", "bytwx-desktop-fallback", ["bytwx-desktop-fallback"],
+                       btn=btn, timeout=30, lock_id="wallpaper")
+
+    def _run_tool(self, btn, page, prog, args=None):
+        if not shutil.which(prog):
+            self._append(page, f"\n[!] Chưa có '{prog}' trên hệ thống.\n")
+            return
+        cmd = [prog] + (args or [])
+        if not args:
+            # công cụ GUI mở cửa sổ riêng
+            try:
+                subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                self._append(page, f"\n$ {' '.join(cmd)} (đã mở)\n")
+                return
+            except OSError as exc:
+                self._append(page, f"[!] {exc}\n")
+                return
+        self.pages[page]["exp"].set_expanded(True)
+        self.run_async(page, " ".join(cmd), cmd, btn=btn, timeout=90)
+
+    # ---------- TRANG 4: ỨNG DỤNG ----------
+    def _build_apps(self):
+        p = "apps"
+        self._new_page(p, "Ứng dụng",
+                       "Gói việc làm và ứng dụng phổ biến — chỉ tải khi bạn cần để giữ ISO nhẹ.")
+
+        for key, title, short_desc, long_desc in self.WORK_BUNDLES:
+            btn = self.button("Cài một chạm", lambda b, k=key, t=title, d=long_desc:
+                              self._install_bundle(b, k, t, d))
+            self.card(p, "system-software-install", title, short_desc, right=btn,
+                      keywords=f"gói việc làm bundle {key} {title} {short_desc}")
+
+        self.card(p, "user-trash", "Gỡ ứng dụng",
+                  "Gỡ gói kèm cấu hình còn sót, sắp theo dung lượng.",
+                  right=self.button("Mở", lambda _b: self._launch("bytwx-uninstaller", p)),
+                  keywords="gỡ ứng dụng uninstaller xóa app")
+
+        # Ứng dụng phổ biến — thẻ gọn, trạng thái + nút Cài/Đã cài
+        for name, kind, ident, desc in self.QUICK_APPS:
+            installed = pkg_installed(kind, ident)
+            btn = Gtk.Button(label="Đã cài" if installed else "Cài")
+            btn.set_sensitive(not installed)
+            lbl = self.state_label("" if installed else "Chưa cài", None)
+            btn.connect("clicked", lambda b, it=(name, kind, ident, desc), l=lbl:
+                        self._install_quick(b, it, l))
+            self.card(p, "system-software-install", name, desc, right=[lbl, btn],
+                      keywords=f"ứng dụng app {name} {desc} {ident} {kind}")
+            self._quick_rows.append((name, kind, ident, btn, lbl))
+
+    def _install_bundle(self, btn, key, title, long_desc):
+        if not shutil.which("bytwx-bundles"):
+            self._append("apps", "\n[!] Thiếu lệnh /usr/bin/bytwx-bundles (thuộc gói bytwx-center).\n")
+            return
+        if not self.ask(f"Cài {title}?",
+                        long_desc + "\n\nCần mạng Internet. Tiếp tục?"):
+            return
+        self.run_async("apps", f"pkexec bytwx-bundles {key}",
+                       ["pkexec", "bytwx-bundles", key], btn=btn, timeout=5400,
+                       lock_id="bundle", clear=True,
+                       after=lambda rc, out: self._bundle_done(rc))
+
+    def _bundle_done(self, rc):
+        self._append("apps", "\n=== Gói việc làm xong — ứng dụng mới có trong menu ứng dụng. ===\n"
+                     if rc == 0 else "\n=== Gói việc làm hoàn tất một phần — xem Nhật ký. ===\n")
+
+    def _install_quick(self, btn, item, lbl):
+        name, kind, ident, desc = item
+        if kind == "apt":
+            args = ["pkexec", "apt-get", "install", "-y", "--no-install-recommends", ident]
+        else:
+            script = ("set -e; "
+                      "if ! command -v flatpak >/dev/null 2>&1; then "
+                      "apt-get update -y; DEBIAN_FRONTEND=noninteractive "
+                      "apt-get install -y flatpak; fi; "
+                      "flatpak remote-add --if-not-exists flathub "
+                      "https://flathub.org/repo/flathub.flatpakrepo; "
+                      f"flatpak install -y --noninteractive --system flathub {ident}")
+            args = ["pkexec", "bash", "-c", script]
+        if not self.ask(f"Cài {name}?",
+                        f"{desc}.\n\nỨng dụng sẽ được tải qua {'APT' if kind == 'apt' else 'Flatpak (Flathub)'} "
+                        "và xuất hiện trong menu ứng dụng khi xong. Cần mạng Internet."):
+            return
+        self._set_state(lbl, "Đang cài…")
+        self.run_async("apps", f"Cài {name}", args, btn=btn, timeout=3600,
+                       lock_id=f"app:{ident}", clear=True,
+                       after=lambda rc, out: self._quick_done(rc, name, ident, kind, btn, lbl))
+
+    def _quick_done(self, rc, name, ident, kind, btn, lbl):
+        if rc == 0 and pkg_installed(kind, ident):
+            self._set_state(lbl, "Đã cài", "bx-ok")
+            btn.set_label("Đã cài")
+            btn.set_sensitive(False)
+        elif rc == 0:
+            self._set_state(lbl, "Xong — kiểm tra menu", "bx-ok")
+            btn.set_sensitive(True)
+        else:
+            self._set_state(lbl, f"Chưa cài được {name}", "bx-bad")
+            btn.set_sensitive(True)
+
+    # ---------- TRANG 5: DỌN DẸP & Ổ CỨNG ----------
+    def _build_storage(self):
+        p = "storage"
+        self._new_page(p, "Dọn dẹp & Ổ cứng", "Giải phóng dung lượng và theo dõi sức khỏe ổ đĩa.")
+
+        self.card(p, "user-trash", "Dọn rác một chạm",
+                  "Bộ nhớ đệm APT, gói thừa, nhân cũ, nhật ký, ảnh thu nhỏ và thư mục tạm.",
+                  right=self.button("Dọn ngay", lambda b: self._run_sudo_tool(
+                      b, "storage", "bytwx-clean", ["pkexec", "bytwx-clean"], timeout=900), primary=True),
+                  keywords="dọn rác clean cache apt journal thumbnail tmp dung lượng")
+
+        self.card(p, "drive-harddisk", "Phân tích dung lượng ổ đĩa",
+                  "Xem thư mục nào đang chiếm nhiều dung lượng nhất.",
+                  right=self.button("Phân tích", lambda b: self._open_analyze(b)),
+                  keywords="phân tích dung lượng dung lượng ổ đĩa baobab ncdu thư mục")
+
+        c = self.card(p, "drive-harddisk", "Sức khỏe ổ đĩa (SMART)",
+                      self._smart_summary_text(),
+                      right=self.button("Xem chi tiết", lambda b: self._show_smart(b)),
+                      keywords="smart ssd nvme sức khỏe tuổi thọ ổ cứng nhiệt độ")
+        self.refs["disk_smart"] = c
+
+        self.card(p, "document-save-as", "Dọn nhân Linux cũ",
+                  "Giữ tối đa 2 nhân gần nhất để tiết kiệm dung lượng /boot.",
+                  right=self.button("Dọn", lambda b: self._prune_kernels(b)),
+                  keywords="kernel nhân linux cũ dọn boot")
+
+        self.card(p, "video-display", "Nhiệt độ & cảm biến",
+                  "Đọc nhiệt độ CPU, ổ đĩa, quạt và điện áp nếu máy có cảm biến.",
+                  right=self.button("Xem", lambda b: self._show_sensors(b)),
+                  keywords="nhiệt độ cảm biến sensors quạt lm-sensors")
+
+        c = self.card(p, "folder-documents", "Dung lượng ổ đĩa",
+                      self._disk_usage_text(),
+                      right=self.button("Làm mới", lambda b: self._refresh_disk(b)),
+                      keywords="dung lượng ổ đĩa còn trống df disk")
+        self.refs["disk_usage"] = c
+
+    @staticmethod
+    def _smart_summary_text():
+        if is_vm():
+            return "Đang chạy trên máy ảo — không đọc được sức khỏe ổ đĩa thật."
+        if not shutil.which("smartctl"):
+            return "Chưa có smartmontools — bấm để xem hướng dẫn cài."
+        return "Bấm Xem chi tiết để đọc tình trạng SMART (cần quyền quản trị)."
+
+    @staticmethod
+    def _disk_usage_text():
+        try:
+            du = shutil.disk_usage("/")
+            return (f"Còn trống {human_size(du.free)} trên tổng {human_size(du.total)} "
+                    f"(đã dùng {human_size(du.used)}).")
+        except OSError:
+            return "Không đọc được dung lượng ổ đĩa."
+
+    def _refresh_disk(self, btn):
+        page = "storage"
+        self._append(page, "\n$ df -h /\n", expand=True)
+        rc, out = run_cmd(["df", "-h", "/"], timeout=8)
+        self._append(page, (out or "(không có kết quả)") + "\n")
+        self.refs["disk_usage"].set_desc(self._disk_usage_text())
+
+    def _show_smart(self, btn):
+        page = "storage"
+        self.pages[page]["tv"].get_buffer().set_text("")
+        if is_vm():
+            self._append(page, "Đang chạy trên máy ảo — không đọc được sức khỏe ổ đĩa thật.\n"
+                         "SMART chỉ có ý nghĩa trên ổ đĩa vật lý của máy thật.\n", expand=True)
+            return
+        if not shutil.which("smartctl"):
+            self._append(page, "Chưa có smartmontools.\n"
+                         "Cài bằng: sudo apt-get install smartmontools\n")
+            return
+        devs = sorted(set(glob.glob("/dev/nvme?n1") + glob.glob("/dev/sd[a-z]")))
+        if not devs:
+            self._append(page, "Không thấy ổ /dev/sdX hoặc /dev/nvmeXn1.\n")
+            return
+        out_lines = []
+        for dev in devs:
+            rc, out = run_cmd(["smartctl", "-H", "-A", dev], timeout=15)
+            if rc == 0 and out:
+                out_lines.append(f"===== {dev} =====\n{out}")
+            else:
+                # thử bằng quyền quản trị qua pkexec
+                rc2, out2 = run_cmd(["pkexec", "smartctl", "-H", "-A", dev], timeout=25)
+                out_lines.append(f"===== {dev} =====\n{out2 or out}")
+        self._append(page, "\n".join(out_lines) + "\n", expand=True)
+
+    def _show_sensors(self, btn):
+        page = "storage"
+        self._append(page, "\n$ sensors\n", expand=True)
+        if shutil.which("sensors"):
+            rc, out = run_cmd(["sensors"], timeout=10)
+            self._append(page, (out if rc == 0 and out else "(không đọc được cảm biến)") + "\n")
+        else:
+            self._append(page, "Chưa cài lm-sensors — cài bằng: sudo apt-get install lm-sensors\n")
+
+    def _open_analyze(self, btn):
+        for prog, args in (("bytwx-analyze-disk", ["/"]), ("baobab", []), ("ncdu", ["/"])):
+            if shutil.which(prog):
+                try:
+                    subprocess.Popen([prog] + args, stdout=subprocess.DEVNULL,
+                                     stderr=subprocess.DEVNULL)
+                    self._append("storage", f"\n$ {prog} {' '.join(args)} (đã mở)\n")
+                    return
+                except OSError as exc:
+                    self._append("storage", f"[!] {exc}\n")
+        self._append("storage", "\n[!] Chưa có bytwx-analyze-disk / baobab / ncdu — cài gói bytwx-extras.\n")
+
+    def _run_sudo_tool(self, btn, page, prog, args, timeout=900):
+        if not shutil.which(prog):
+            self._append(page, f"\n[!] Chưa có lệnh {prog} trên hệ thống.\n")
+            return
+        self.run_async(page, " ".join(args), args, btn=btn, timeout=timeout,
+                       lock_id=f"tool:{prog}", clear=True)
+
+    # ---------- TRANG 6: CẬP NHẬT ----------
+    def _build_update(self):
+        p = "update"
+        self._new_page(p, "Cập nhật", "Cập nhật hợp nhất gói BytwX, APT, Flatpak, phần mềm cơ sở và virus.")
+
+        c = self.card(p, "system-software-update", "BytwX Update",
+                      "Cửa sổ cập nhật hợp nhất: kiểm tra, tải và xác minh SHA256 gói BytwX.",
+                      right=self.button("Mở BytwX Update", lambda _b: self._launch("bytwx-update", p),
+                                        primary=True),
+                      keywords="bytwx update cập nhật github release sha256")
+        self.refs["upd_main"] = c
+
+        self.btn_apt_check = self.button("Kiểm tra", lambda b: self._check_apt(b))
+        self.btn_apt_up = self.button("Nâng cấp tất cả", lambda b: self._confirm_apt_upgrade(b))
+        self.card(p, "system-software-update", "APT (Linux Mint / Ubuntu)",
+                  "Các gói hệ thống — tôn trọng gói BytwX đang được giữ (hold).",
+                  right=[self.btn_apt_check, self.btn_apt_up],
+                  keywords="apt nâng cấp upgrade gói hệ thống mint ubuntu")
+
+        self.btn_hold = self.button("Xem", lambda b: self._show_holds(b))
+        self.card(p, "system-lock-screen", "Gói BytwX đang giữ",
+                  "Các gói BytwX tự build được giữ để apt không ghi đè bản tùy chỉnh.",
+                  right=self.btn_hold, keywords="hold apt-mark gói bytwx giữ ghim")
+
+        self.btn_clam = self.button("Cập nhật", lambda b: self._update_clam(b))
+        c = self.card(p, "security-high", "Dữ liệu virus ClamAV",
+                      clamav_summary()[1], right=self.btn_clam,
+                      keywords="clamav freshclam dữ liệu virus cơ sở dữ liệu bảo vệ")
+        self.refs["upd_clam"] = c
+
+        self.card(p, "accessories-text-editor", "Lịch sử cập nhật APT",
+                  "Xem các lần cài/nâng cấp gói gần đây trong /var/log/apt/history.log.",
+                  right=self.button("Xem", lambda b: self._show_apt_history(b)),
+                  keywords="lịch sử apt history.log cập nhật gói")
+
+        self._refresh_clam_desc()
+
+    def _refresh_clam_desc(self):
+        ok, desc = clamav_summary()
+        self.refs["upd_clam"].set_desc(desc, "bx-ok" if ok else "bx-warn")
+        self.btn_clam.set_label("Cập nhật lại" if ok else "Cập nhật")
+
+    def _update_clam(self, btn):
+        if not shutil.which("freshclam"):
+            self.refs["upd_clam"].set_desc(
+                "Chưa có freshclam (gói clamav-freshclam) — cài trước khi cập nhật.", "bx-bad")
+            return
+        if not self.ask("Cập nhật dữ liệu virus ClamAV?",
+                        "Lần đầu tải khoảng 200–300 MB, có thể mất vài phút tùy mạng. Tiếp tục?"):
+            return
+        self.refs["upd_clam"].set_desc("Đang tải dữ liệu virus (cần mạng)…")
+        self.run_async("update", "pkexec freshclam --stdout",
+                       ["pkexec", "freshclam", "--stdout"], btn=btn, timeout=1800,
+                       lock_id="freshclam", clear=True,
+                       after=lambda rc, out: self._clam_done(rc))
+
+    def _clam_done(self, rc):
+        self._refresh_clam_desc()
+        if rc != 0:
+            self.refs["upd_clam"].set_desc(
+                "Chưa cập nhật được dữ liệu virus — kiểm tra mạng rồi thử lại (xem chi tiết).",
+                "bx-bad")
+
+    def _check_apt(self, btn):
+        def done(rc, out):
+            if rc != 0:
+                self._append("update", "\nKhông chạy được apt-get update — xem Nhật ký.\n")
+                return
+            rc2, out2 = run_cmd(["apt", "list", "--upgradable"], timeout=60)
+            lines = [line for line in out2.splitlines() if "/" in line]
+            lines = [line for line in lines if "upgradable from:" in line]
+            self._append("update", f"\nCó {len(lines)} gói có thể nâng cấp:\n" +
+                         ("\n".join(lines[:80]) if lines else "(không có)"), expand=True)
+        self.pages["update"]["tv"].get_buffer().set_text("")
+        self.run_async("update", "pkexec apt-get update", ["pkexec", "apt-get", "update"],
+                       btn=btn, timeout=600, lock_id="apt-update", clear=True, after=done)
+
+    def _confirm_apt_upgrade(self, btn):
+        if not self.ask("Nâng cấp tất cả gói bằng APT?",
+                        "Chạy 'apt-get upgrade -y' với quyền quản trị.\n"
+                        "Gói BytwX đang giữ sẽ KHÔNG bị ghi đè.\n"
+                        "Nên tạo mốc khôi phục trước nếu cập nhật lớn."):
+            return
+        self.run_async("update", "pkexec apt-get -y upgrade",
+                       ["pkexec", "apt-get", "-y", "upgrade"], btn=btn, timeout=3600,
+                       lock_id="apt-upgrade", clear=True,
+                       after=lambda rc, out: self._append(
+                           "update", "\n=== Nâng cấp APT xong ===\n" if rc == 0
+                           else "\n=== Nâng cấp APT có lỗi — xem Nhật ký. ===\n"))
+
+    def _show_holds(self, btn):
+        rc, out = run_cmd(["apt-mark", "showhold"], timeout=15)
+        self.pages["update"]["tv"].get_buffer().set_text("")
+        self._append("update", "$ apt-mark showhold\n" +
+                     ((out if out.strip() else "(không có gói nào bị hold)") + "\n"), expand=True)
+
+    def _show_apt_history(self, btn):
+        self.pages["update"]["tv"].get_buffer().set_text("")
+        try:
+            with open("/var/log/apt/history.log", encoding="utf-8", errors="replace") as fh:
+                lines = fh.readlines()
+            txt = "".join(lines[-120:]) or "(chưa có lịch sử APT)"
+        except OSError as exc:
+            txt = f"Không đọc được /var/log/apt/history.log: {exc}"
+        self._append("update", txt + "\n", expand=True)
+
+    # ---------- TRANG 7: AN TOÀN & KHÔI PHỤC ----------
+    def _build_safety(self):
+        p = "safety"
+        self._new_page(p, "An toàn & Khôi phục",
+                       "Bảo mật, tường lửa, mốc khôi phục Timeshift và sửa lỗi gói.")
+
+        self.card(p, "security-high", "Bảo mật BytwX",
+                  "Quét virus ClamAV, tường lửa, AppArmor và chẩn đoán bảo mật.",
+                  right=self.button("Mở Bảo mật", lambda _b: self._launch("bytwx-security", p)),
+                  keywords="bảo mật security quét virus clamav apparmor tường lửa")
+
+        # UFW
+        ufw_on = service_active("ufw")
+        sw_ufw = Gtk.Switch()
+        sw_ufw.set_active(ufw_on)
+        sw_ufw.connect("state-set", self._on_ufw_switch, sw_ufw)
+        c = self.card(p, "network-firewall", "Tường lửa UFW",
+                      "Đang bật — chặn kết nối vào không mong muốn." if ufw_on
+                      else "Đang tắt — nên bật để bảo vệ máy.",
+                      right=sw_ufw, keywords="tường lửa ufw firewall bảo mật mạng")
+        self.refs["ufw_sw"] = sw_ufw
+        self.refs["ufw_card"] = c
+
+        # AppArmor
+        aa_on = self._apparmor_enabled()
+        sw_aa = Gtk.Switch()
+        sw_aa.set_active(aa_on)
+        sw_aa.connect("state-set", self._on_apparmor_switch, sw_aa)
+        c = self.card(p, "security-high", "AppArmor",
+                      "Đang bật — hạn chế quyền của ứng dụng theo hồ sơ." if aa_on
+                      else "Đang tắt — nên bật để tăng bảo mật.",
+                      right=sw_aa, keywords="apparmor bảo mật hồ sơ sandbox")
+        self.refs["aa_sw"] = sw_aa
+        self.refs["aa_card"] = c
+
+        # Timeshift
+        self.btn_snap = self.button("Tạo mốc ngay", lambda b: self._timeshift_create(b), primary=True)
+        self.card(p, "document-open-recent", "Mốc khôi phục Timeshift",
+                  timeshift_summary(),
+                  right=[self.btn_snap,
+                         self.button("Danh sách", lambda b: self._timeshift_list(b)),
+                         self.button("Mở Timeshift", lambda _b: self._launch("timeshift-gtk", p))],
+                  keywords="timeshift khôi phục snapshot mốc sao lưu restore")
+
+        self.btn_restore_tool = self.button("Mở BytwX Restore", lambda _b: self._launch("bytwx-restore", p))
+        self.card(p, "document-open-recent", "BytwX Restore",
+                  "Quản lý mốc khôi phục kiểu Time Machine: lưu mốc, quay về mốc cũ khi cập nhật lỗi.",
+                  right=self.btn_restore_tool, keywords="bytwx restore khôi phục mốc time machine")
+
+        self.btn_repair = self.button("Sửa ngay", lambda b: self._repair_packages(b))
+        c = self.card(p, "emblem-system", "Sửa lỗi gói (dpkg / APT)",
+                      "Khi mất mạng hoặc tắt máy ngang lúc cập nhật: hoàn tất cài gói dở và dọn khóa APT an toàn.",
+                      right=self.btn_repair, keywords="sửa lỗi gói dpkg apt configure -f install khôi phục")
+        self.refs["repair_card"] = c
+
+        self.card(p, "dialog-warning", "Hướng dẫn cứu hộ",
+                  "Khi máy không vào được BytwX: GRUB Recovery, Live USB và Timeshift.",
+                  right=self.button("Xem", lambda b: self._show_rescue(b)),
+                  keywords="cứu hộ khôi phục grub recovery live usb hướng dẫn")
+
+        self.card(p, "edit-delete", "Xóa dữ liệu duyệt web & bộ nhớ tạm",
+                  "Dọn bộ nhớ tạm của trình duyệt và các tệp tạm cá nhân.",
+                  right=self.button("Dọn", lambda b: self._clean_user_temp(b)),
+                  keywords="xóa dữ liệu duyệt web bộ nhớ tạm cache trình duyệt")
+
+    def _apparmor_enabled(self):
+        try:
+            with open("/sys/module/apparmor/parameters/enabled", encoding="utf-8") as fh:
+                return fh.read().strip().upper().startswith("Y")
+        except OSError:
+            return False
+
+    def _on_ufw_switch(self, sw, state, widget=None):
+        if self._guard:
+            return False
+        verb = "enable" if state else "disable"
+        self.run_async("safety", f"pkexec ufw {verb}", ["pkexec", "ufw", verb],
+                       timeout=60, lock_id="ufw", detail=True, clear=False,
+                       after=lambda rc, out: self._after_toggle("ufw", rc, state))
+        return False
+
+    def _after_toggle(self, which, rc, state):
+        if which == "ufw":
+            card = self.refs["ufw_card"]
+            if rc == 0:
+                card.set_desc("Đang bật — chặn kết nối vào không mong muốn." if state
+                              else "Đang tắt — nên bật để bảo vệ máy.", "bx-ok" if state else "bx-warn")
+            else:
+                card.set_desc("Không đổi được tường lửa — xem Xem chi tiết.", "bx-bad")
+        elif which == "apparmor":
+            card = self.refs["aa_card"]
+            if rc == 0:
+                card.set_desc("Đang bật — hạn chế quyền của ứng dụng theo hồ sơ." if state
+                              else "Đang tắt — nên bật để tăng bảo mật.", "bx-ok" if state else "bx-warn")
+            else:
+                card.set_desc("Không đổi được AppArmor — xem Xem chi tiết.", "bx-bad")
+
+    def _on_apparmor_switch(self, sw, state, widget=None):
+        if self._guard:
+            return False
+        verb = ["enable", "--now"] if state else ["disable", "--now"]
+        self.run_async("safety", "pkexec systemctl " + " ".join(verb) + " apparmor",
+                       ["pkexec", "systemctl"] + verb + ["apparmor"], timeout=60,
+                       lock_id="apparmor", after=lambda rc, out: self._after_toggle("apparmor", rc, state))
+        return False
+
+    def _timeshift_create(self, btn):
+        if not shutil.which("timeshift"):
+            self._append("safety", "\n[!] Cần cài gói timeshift trước.\n")
+            return
+        self.run_async("safety", "pkexec timeshift --create --comments 'BytwX Settings'",
+                       ["pkexec", "timeshift", "--create", "--comments", "BytwX Settings"],
+                       btn=btn, timeout=1800, lock_id="ts-create", clear=True,
+                       after=lambda rc, out: self._ts_create_done(rc))
+
+    def _ts_create_done(self, rc):
+        self._append("safety", "\n=== Đã tạo mốc khôi phục ===\n" if rc == 0
+                     else "\n=== Tạo mốc chưa xong — xem Nhật ký. ===\n", expand=(rc != 0))
+        if rc == 0 and "home_ts" in self.refs:
+            self.refs["home_ts"].set_desc(timeshift_summary(), "bx-ok")
+
+    def _timeshift_list(self, btn):
+        if not shutil.which("timeshift"):
+            self._append("safety", "\n[!] Cần cài gói timeshift trước.\n")
+            return
+        self.run_async("safety", "pkexec timeshift --list",
+                       ["pkexec", "timeshift", "--list"], btn=btn, timeout=120,
+                       lock_id="ts-list", clear=True)
+
+    def _repair_packages(self, btn):
+        if not shutil.which("dpkg"):
+            self.refs["repair_card"].set_desc("Không có dpkg trên hệ thống này.", "bx-bad")
+            return
+        if not self.ask("Sửa lỗi gói?",
+                        "Hoàn tất gói cài dở (dpkg --configure -a), sửa phụ thuộc (apt-get -f install) "
+                        "và dọn khóa APT — chỉ khi không có tiến trình apt/dpkg nào đang chạy."):
+            return
+        script = (
+            "if pgrep -x apt >/dev/null || pgrep -x apt-get >/dev/null || pgrep -x dpkg >/dev/null; then "
+            "echo 'Có tiến trình apt/dpkg đang chạy — HỦY (chờ xong rồi sửa).'; exit 3; fi; "
+            "rm -f /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock /var/cache/apt/archives/lock "
+            "/var/lib/apt/lists/lock; "
+            "dpkg --configure -a; "
+            "DEBIAN_FRONTEND=noninteractive apt-get -f install -y"
+        )
+        self.refs["repair_card"].set_desc("Đang sửa lỗi gói…")
+        self.run_async("safety", "Sửa lỗi gói (dpkg --configure -a + apt-get -f install)",
+                       ["pkexec", "bash", "-c", script], btn=btn, timeout=1800,
+                       lock_id="repair", clear=True,
+                       after=lambda rc, out: self._repair_done(rc))
+
+    def _repair_done(self, rc):
+        if rc == 0:
+            self.refs["repair_card"].set_desc(
+                "Đã sửa xong — có thể chạy lại BytwX Update nếu cần.", "bx-ok")
+        elif rc == 3:
+            self.refs["repair_card"].set_desc(
+                "Có tiến trình apt/dpkg đang chạy — chờ xong rồi thử lại.", "bx-warn")
+        else:
+            self.refs["repair_card"].set_desc(
+                f"Sửa chưa xong (mã {rc}) — xem Xem chi tiết.", "bx-bad")
+
+    def _show_rescue(self, btn):
+        self.pages["safety"]["tv"].get_buffer().set_text("")
+        self._append("safety",
+                     "HƯỚNG DẪN CỨU HỘ\n"
+                     "1) Hệ thống còn vào được: tạo mốc khôi phục + sửa lỗi gói.\n"
+                     "2) Không vào được: GRUB > 'Advanced options' > Recovery mode.\n"
+                     "3) Hỏng nặng: khởi động Live USB BytwX, mở Timeshift và chọn Restore\n"
+                     "   để quay về mốc đã lưu trên ổ đĩa.\n"
+                     "4) Khi cần chroot từ Live USB: mount /dev/sdXN /mnt; for d in dev proc sys;\n"
+                     "   do mount --bind /$d /mnt/$d; done; chroot /mnt\n", expand=True)
+
+    def _clean_user_temp(self, btn):
+        if not self.ask("Dọn bộ nhớ tạm cá nhân?",
+                        "Xóa ảnh thu nhỏ và bộ nhớ đệm trình duyệt của tài khoản này.\n"
+                        "Không xóa mật khẩu, lịch sử hay dấu trang."):
+            return
+        targets = [os.path.expanduser("~/.cache/thumbnails"),
+                   os.path.expanduser("~/.cache/mozilla"),
+                   os.path.expanduser("~/.cache/google-chrome"),
+                   os.path.expanduser("~/.cache/chromium")]
+        script = "; ".join(
+            f"[ -d '{t}' ] && rm -rf '{t}'/* 2>/dev/null || true" for t in targets) + "; echo done"
+        self.run_async("safety", "Dọn bộ nhớ tạm cá nhân", ["bash", "-c", script],
+                       btn=btn, timeout=60, lock_id="usertemp", clear=True)
+
+    # ---------- TRANG 8: MẠNG & TIỆN ÍCH ----------
+    def _wifi_enabled(self):
+        rc, out = run_cmd(["nmcli", "radio", "wifi"], timeout=8)
+        return rc == 0 and out.strip() == "enabled"
+
+    def _bt_enabled(self):
+        rc, out = run_cmd(["rfkill", "list", "bluetooth"], timeout=8)
+        if rc != 0 or not out.strip():
+            return False
+        return "Soft blocked: no" in out
+
+    def _build_network(self):
+        p = "network"
+        self._new_page(p, "Mạng & Tiện ích",
+                       "Wi-Fi, Bluetooth, âm thanh, DNS và các tiện ích nhanh của BytwX.")
+
+        sw_wifi = Gtk.Switch()
+        sw_wifi.set_active(self._wifi_enabled())
+        sw_wifi.connect("state-set", self._on_wifi_switch, "network")
+        c = self.card(p, "network-wireless", "Wi-Fi",
+                      "Bật hoặc tắt sóng Wi-Fi.", right=sw_wifi,
+                      keywords="wifi wi-fi mạng không dây nmcli")
+        self.refs["net_wifi"] = sw_wifi
+
+        self.card(p, "network-wired", "Kết nối mạng",
+                  "Quản lý các kết nối Wi-Fi, Ethernet, VPN đã lưu.",
+                  right=self.button("Quản lý kết nối", lambda _b: self._launch("nm-connection-editor", p)),
+                  keywords="kết nối mạng ethernet vpn nm-connection-editor")
+
+        sw_bt = Gtk.Switch()
+        sw_bt.set_active(self._bt_enabled())
+        sw_bt.connect("state-set", self._on_bt_switch, "network")
+        self.refs["net_bt"] = sw_bt
+        self.card(p, "bluetooth", "Bluetooth",
+                  "Bật hoặc tắt Bluetooth (chuột, tai nghe, loa).", right=sw_bt,
+                  keywords="bluetooth rfkill tai nghe chuột")
+
+        self.card(p, "video-display", "Trình quản lý driver",
+                  "Cài driver đồ họa/mạng/thiết bị ngoại vi (mintdrivers).",
+                  right=self.button("Mở", lambda _b: self._launch("mintdrivers", p)),
+                  keywords="driver trình quản lý driver mintdrivers phần cứng")
+
+        # Âm thanh
+        self.cb_sink = Gtk.ComboBoxText()
+        self.cb_sink.set_size_request(220, -1)
+        self._refresh_sinks()
+        self.card(p, "audio-speakers", "Âm thanh ra",
+                  "Chọn loa/tai nghe mặc định hoặc mở bộ trộn âm thanh nâng cao.",
+                  right=[self.cb_sink,
+                         self.button("Đặt mặc định", lambda b: self._set_default_sink(b)),
+                         self.button("Nâng cao", lambda _b: self._launch("pavucontrol", p))],
+                  keywords="âm thanh loa tai nghe pavucontrol pactl sink")
+
+        # DNS
+        self.card(p, "network-wired", "Đổi DNS một chạm",
+                  "Mặc định (nhà mạng) · Cloudflare 1.1.1.1 · Quad9 9.9.9.9 (chặn web độc) · "
+                  "AdGuard (chặn quảng cáo).",
+                  right=[
+                      self.button("Mặc định", lambda b: self._dns(b, "default")),
+                      self.button("Cloudflare", lambda b: self._dns(b, "cloudflare")),
+                      self.button("Quad9", lambda b: self._dns(b, "quad9")),
+                      self.button("AdGuard", lambda b: self._dns(b, "adguard")),
+                  ], keywords="dns cloudflare quad9 adguard 1.1.1.1 chặn quảng cáo")
+
+        self.card(p, "network-wireless", "Chia sẻ Wi-Fi bằng mã QR",
+                  "Điện thoại quét mã là vào mạng, không cần gõ mật khẩu.",
+                  right=self.button("Tạo mã QR", lambda b: self._run_tool(b, p, "bytwx-wifi-qr")),
+                  keywords="wifi qr mã qr chia sẻ mật khẩu")
+
+        self.card(p, "preferences-system-privacy", "Quyền riêng tư nhanh",
+                  "Tắt/mở Micrô, Camera, Bluetooth trong một cửa sổ.",
+                  right=self.button("Mở", lambda b: self._run_tool(b, p, "bytwx-privacy")),
+                  keywords="quyền riêng tư privacy micro camera bluetooth")
+
+        self.card(p, "applications-games", "Chơi game & Tập trung",
+                  "Chơi game: hiệu năng cao, tắt hiệu ứng, không làm phiền. "
+                  "Tập trung: tắt thông báo 25 phút.",
+                  right=[
+                      self.button("Bật game", lambda b: self._run_tool(b, p, "bytwx-boost", ["on"])),
+                      self.button("Tắt game", lambda b: self._run_tool(b, p, "bytwx-boost", ["off"])),
+                      self.button("Tập trung 25′", lambda b: self._run_tool(b, p, "bytwx-focus", ["on", "25"])),
+                      self.button("Hủy tập trung", lambda b: self._run_tool(b, p, "bytwx-focus", ["off"])),
+                  ], keywords="chơi game boost tập trung focus hiệu năng thông báo")
+
+        self.card(p, "edit-find", "Tiện ích làm việc",
+                  "OCR chữ từ màn hình, lịch sử clipboard (Super + V), tìm kiếm nhanh (Alt + Space), "
+                  "bảng phím tắt.",
+                  right=[
+                      self.button("OCR", lambda b: self._run_tool(b, p, "bytwx-ocr")),
+                      self.button("Clipboard", lambda b: self._run_tool(b, p, "bytwx-clipboard")),
+                      self.button("Tìm kiếm nhanh", lambda b: self._run_tool(b, p, "bytwx-spotlight")),
+                      self.button("Phím tắt", lambda b: self._run_tool(b, p, "bytwx-shortcuts")),
+                  ], keywords="ocr lấy chữ clipboard spotlight tìm kiếm phím tắt tiện ích")
+
+        self.card(p, "help-about", "Thông tin phần cứng đầy đủ",
+                  "Xuất báo cáo phần cứng chi tiết (bytwx-info --full).",
+                  right=self.button("Xem", lambda b: self._run_tool(b, p, "bytwx-info", ["--full"])),
+                  keywords="thông tin phần cứng bytwx-info full báo cáo")
+
+    def _on_wifi_switch(self, sw, state, target):
+        if self._guard:
+            return False
+        self._sync_switch("wifi", sw, state)
+        self.run_async(target, f"nmcli radio wifi {'on' if state else 'off'}",
+                       ["nmcli", "radio", "wifi", "on" if state else "off"],
+                       timeout=25, lock_id="wifi", after=lambda rc, out: self._after_net(rc, "wifi", state))
+        return False
+
+    def _on_bt_switch(self, sw, state, target):
+        if self._guard:
+            return False
+        self._sync_switch("bt", sw, state)
+        verb = "unblock" if state else "block"
+        self.run_async(target, f"pkexec rfkill {verb} bluetooth",
+                       ["pkexec", "rfkill", verb, "bluetooth"], timeout=30,
+                       lock_id="bluetooth", after=lambda rc, out: self._after_net(rc, "bt", state))
+        return False
+
+    def _sync_switch(self, which, sw, state):
+        """Đồng bộ công tắc Wi-Fi/Bluetooth giữa Trang chủ và Mạng."""
+        keys = ("home_wifi", "net_wifi") if which == "wifi" else ("home_bt", "net_bt")
+        self._guard = True
+        try:
+            for key in keys:
+                w = self.refs.get(key)
+                if w is not None and w is not sw:
+                    w.set_active(bool(state))
+        except Exception:  # noqa: BLE001
+            pass
+        finally:
+            self._guard = False
+
+    def _after_net(self, rc, which, state):
+        if rc != 0:
+            self._append("network", f"\n[!] Không đổi được {'Wi-Fi' if which == 'wifi' else 'Bluetooth'}.\n")
+            keys = ("home_wifi", "net_wifi") if which == "wifi" else ("home_bt", "net_bt")
+            self._guard = True
+            try:
+                for key in keys:
+                    w = self.refs.get(key)
+                    if w is not None:
+                        w.set_active(not state)
+            finally:
+                self._guard = False
+
+    def _on_service_switch(self, sw, state, page, unit):
+        if self._guard:
+            return False
+        verb = ["enable", "--now"] if state else ["disable", "--now"]
+        self.run_async(page, f"systemctl {' '.join(verb)} {unit}",
+                       ["pkexec", "systemctl"] + verb + [unit], timeout=120,
+                       lock_id=f"svc:{unit}", after=lambda rc, out: self._after_svc(page, unit, rc, state))
+        return False
+
+    def _after_svc(self, page, unit, rc, state):
+        if rc != 0:
+            self._append(page, f"\n[!] Không đổi được {unit} — xem Nhật ký.\n")
+
+    def _refresh_sinks(self):
+        self.cb_sink.remove_all()
+        rc, out = run_cmd(["pactl", "list", "short", "sinks"], timeout=8)
+        names = []
+        if rc == 0:
+            for line in out.splitlines():
+                cols = line.split("\t")
+                if len(cols) >= 2:
+                    names.append(cols[1])
+                    self.cb_sink.append_text(cols[1])
+        rc2, cur = run_cmd(["pactl", "get-default-sink"], timeout=8)
+        if rc2 == 0 and cur in names:
+            self.cb_sink.set_active(names.index(cur))
+        elif names:
+            self.cb_sink.set_active(0)
+
+    def _set_default_sink(self, btn):
+        name = self.cb_sink.get_active_text()
+        if not name:
+            self._append("network", "\n[!] Không có thiết bị âm thanh nào để chọn.\n")
+            return
+        self.run_async("network", f"pactl set-default-sink {name}",
+                       ["pactl", "set-default-sink", name], btn=btn, timeout=15,
+                       lock_id="sink", after=lambda rc, out: self._refresh_sinks())
+
+    def _dns(self, btn, choice):
+        if not shutil.which("bytwx-dns"):
+            self._append("network", "\n[!] Chưa có bytwx-dns (thuộc gói bytwx-extras).\n")
+            return
+        self.run_async("network", f"bytwx-dns set {choice}", ["bytwx-dns", "set", choice],
+                       btn=btn, timeout=60, lock_id="dns")
 
 
 if __name__ == "__main__":
-    CenterApp()
+    BxSettings()
     Gtk.main()

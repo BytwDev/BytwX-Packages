@@ -1,3 +1,9 @@
+bytwx-restore (1.0.1+bytwx2) bytwx; urgency=medium
+
+  * Cap nhat file .desktop: ten tieng Viet, icon Fluent rieng
+
+ -- Bytw <duonghoangkkirru138dz@gmail.com>  Thu, 24 Dec 2026 10:00:00 +0700
+
 bytwx-restore (1.0.1+bytwx1) bytwx; urgency=medium
 
   * sua loi: --check-recent doc /timeshift/snapshots truc tiep (khong con ho pkexec khi duoc goi boi timer/notify-watch/security); khong doc duoc => ma 0 (bo qua, khong bao nham)

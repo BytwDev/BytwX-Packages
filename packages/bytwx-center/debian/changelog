@@ -1,3 +1,12 @@
+bytwx-center (0.5+bytwx1) bytwx; urgency=medium
+
+  * BytwX Settings 0.5: viet lai giao dien kieu Windows 11 (Fluent Dark) — sidebar + o tim kiem + 8 trang the cai dat
+  * Trang: Trang chu / He thong / Ca nhan hoa / Ung dung / Don dep & O cung / Cap nhat / An toan & Khoi phuc / Mang & Tien ich
+  * Nhat ky ky thuat an trong 'Xem chi tiet' tung trang; thong bao tu nhien (ClamAV chua tai, SMART tren may ao, an grub-* tren Live USB)
+  * Giu du chuc nang 0.4: thiet bi, goi viec lam, cai nhanh, cap nhat, dich vu, khoi phuc, tien ich
+
+ -- Bytw <duonghoangkkirru138dz@gmail.com>  Thu, 24 Dec 2026 10:00:00 +0700
+
 bytwx-center (0.4+bytwx1) bytwx; urgency=medium
 
   * them tab Tien ich (DNS 1 cham, QR Wi-Fi, rieng tu, Boost, Tap trung, Spotlight, OCR, phan tich o); nut Khôi phuc/Sua loi goi 1 cham (dpkg --configure -a + apt -f + lock an toan); preset hieu ung xoay vong light->smooth->blur

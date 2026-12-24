@@ -1,3 +1,9 @@
+bytwx-clean (0.2+bytwx2) bytwx; urgency=medium
+
+  * Cap nhat file .desktop: ten tieng Viet, icon Fluent rieng
+
+ -- Bytw <duonghoangkkirru138dz@gmail.com>  Thu, 24 Dec 2026 10:00:00 +0700
+
 bytwx-clean (0.2+bytwx1) bytwx; urgency=medium
 
   * them nut Phan tich dung luong o dia, muc don log nen cu + coredump, spinner + canh bao o duoi 10%

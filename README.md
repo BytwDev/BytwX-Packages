@@ -51,6 +51,18 @@ Architecture: all
 Description: BytwX welcome screen (patched mintwelcome)
 ```
 
+## Dòng cập nhật lớn `v0.1` + `update-manifest.json`
+
+- `BytwX-Packages` phát hành theo **một dòng lớn `v0.1`** (một GitHub Release duy nhất, đẩy lại tag `v0.1`
+  mỗi khi bổ sung gói/sửa lỗi). Các bản sửa lỗi được đánh mã **`BX01001`, `BX01002`…** trong
+  `releases/v0.1.fixes.json`.
+- Mỗi lần đẩy tag, job `release` chạy `scripts/gen-update-manifest.py` để sinh **`update-manifest.json`**
+  (asset của Release) từ `.deb` vừa build + `SHA256SUMS`:
+  `line`, `tag`, `version`, `packages[]` (`name`, `version`, `file`, `sha256`, `size`) và
+  `fixes[]` (`id`, `title`, `product`, `classification`, `date`, `size`, `packages[]`).
+- `bytwx-update` đọc manifest để vẽ bảng bản sửa lỗi kiểu Microsoft Update Catalog và so **từng gói**
+  với bản đang cài. Thiếu gói/checksum trong `fixes.json` ⇒ CI DỪNG, không phát hành manifest sai.
+
 ## Liên kết
 
 - `BytwX-Tools`: mã nguồn gốc cần patch.

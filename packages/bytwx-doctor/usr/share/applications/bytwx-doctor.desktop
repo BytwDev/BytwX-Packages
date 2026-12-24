@@ -1,11 +1,13 @@
 [Desktop Entry]
-Version=1.0
 Type=Application
-Name=BytwX Doctor
-Comment=Chẩn đoán & tự sửa 1 chạm: kẹt APT, dịch vụ lỗi, đầy ổ, mất mạng, âm thanh, quyền home, DB ClamAV
+Version=1.0
+Name=Chẩn đoán BytwX
+Name[en]=BytwX Doctor
+Comment=Chẩn đoán và tự sửa một chạm: kẹt APT, dịch vụ lỗi, đầy đĩa, mất mạng, mất âm thanh, quyền thư mục nhà, cơ sở dữ liệu ClamAV
 Exec=bytwx-doctor
-Icon=bytwx-logo
-StartupNotify=true
+Icon=utilities-system-monitor
 Terminal=false
+NoDisplay=true
 Categories=System;Utility;
-Keywords=doctor;sửa lỗi;chẩn đoán;khắc phục;
+Keywords=bytwx;chẩn đoán;doctor;sửa lỗi;khắc phục;
+StartupNotify=true
