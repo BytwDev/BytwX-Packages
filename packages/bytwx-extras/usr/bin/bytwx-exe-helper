@@ -5,7 +5,6 @@
 #   Photoshop (.exe/.psd)               → Photopea (trình duyệt) hoặc GIMP
 #   Ứng dụng Windows nhỏ               → Bottles (Wine)
 #   Game Steam                          → Proton + GameMode
-#   Valorant / Liên Minh (Vanguard)     → nói thật: cần Windows (dual-boot)
 # Chạy: bytwx-exe-helper [đường-dẫn-tệp.exe]
 
 import os
@@ -96,13 +95,10 @@ class ExeHelper(Gtk.Window):
         low = os.path.basename(self.path).lower() if self.path else ""
         office = any(k in low for k in ("winword", "excel", "powerpnt", "office", ".doc", ".xls", ".ppt"))
         photoshop = any(k in low for k in ("photoshop", ".psd"))
-        riot = any(k in low for k in ("valorant", "riot", "vanguard", "league of legends", "lol"))
         steam = any(k in low for k in ("steam", "steamsetup"))
 
         title = "Mở tệp Windows bằng cách nào?"
-        if riot:
-            title = "Trò chơi này cần Windows thật"
-        elif office:
+        if office:
             title = "Tệp Office — mở bằng OnlyOffice hoặc Office Web"
         elif photoshop:
             title = "Tệp Photoshop — dùng Photopea hoặc GIMP"
@@ -124,16 +120,6 @@ class ExeHelper(Gtk.Window):
             fl.get_style_context().add_class("ex-file")
             fl.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
             box.pack_start(fl, False, False, 0)
-
-        if riot:
-            warn = Gtk.Label(xalign=0)
-            warn.set_markup("<b>Riot Vanguard không chạy trên Linux.</b>\nValorant và Liên Minh Huyền Thoại yêu cầu trình chống gian lận mức nhân của Windows. "
-                            "Không có bản vá hay lớp tương thích nào chạy được các game này một cách hợp lệ. "
-                            "Cách duy nhất là cài Windows song song (dual-boot) và khởi động vào Windows khi chơi.")
-            warn.get_style_context().add_class("ex-warn")
-            warn.set_line_wrap(True)
-            warn.set_max_width_chars(70)
-            box.pack_start(warn, False, False, 0)
 
         self.note = Gtk.Label(label="", xalign=0)
         self.note.get_style_context().add_class("ex-sub")
@@ -212,7 +198,7 @@ class ExeHelper(Gtk.Window):
             else:
                 open_url("https://usebottles.com/")
                 self.set_note("Chưa cài Bottles. Bottles giúp chạy phần mềm Windows nhỏ qua Wine. Hãy cài Bottles từ Flatpak (Flathub) hoặc trong Ứng dụng › Gói ứng dụng BytwX.")
-        add_item("Wine", "Bottles — chạy ứng dụng Windows nhỏ", "Phù hợp với tiện ích, phần mềm văn phòng cũ, công cụ nhỏ. Không phải .exe nào cũng chạy được, và không chạy được game có chống gian lận.", bottles)
+        add_item("Wine", "Bottles — chạy ứng dụng Windows nhỏ", "Phù hợp với tiện ích, phần mềm văn phòng cũ, công cụ nhỏ. Không phải .exe nào cũng chạy được.", bottles)
 
         # 4. Steam
         def steam_fn(_b=None):
@@ -252,7 +238,7 @@ class ExeHelper(Gtk.Window):
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     if "--help" in sys.argv[1:] or "-h" in sys.argv[1:]:
-        print("bytwx-exe-helper [tệp.exe] — trợ lý mở tệp Windows bằng tiếng Việt (Office, Photoshop, Bottles, Steam, cảnh báo Vanguard).")
+        print("bytwx-exe-helper [tệp.exe] — trợ lý mở tệp Windows bằng tiếng Việt (Office, Photoshop, Bottles, Steam).")
         return 0
     if not os.environ.get("DISPLAY"):
         print("Cần chạy trong phiên đồ hoạ X11.")

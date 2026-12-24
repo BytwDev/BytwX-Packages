@@ -2634,7 +2634,6 @@ class PagesMixin3(PagesMixin2):
         self.info_row(box, "Photoshop (.exe / .psd)", "Dùng Photopea ngay trên trình duyệt (giống Photoshop, không cần cài) hoặc GIMP cho công việc nâng cao.", "applications-graphics-symbolic")
         self.info_row(box, "Ứng dụng Windows nhỏ, tiện ích", "Chạy qua Bottles (Wine được cấu hình sẵn) — phù hợp cho phần mềm văn phòng cũ, công cụ nhỏ.", "application-x-executable-symbolic")
         self.info_row(box, "Game Steam (.exe)", "Bật Proton trong Steam (Cài đặt › Tương thích) và dùng GameMode để tối ưu hiệu năng.", "input-gaming-symbolic")
-        self.info_row(box, "Valorant, Liên Minh Huyền Thoại, game có Riot Vanguard", "Cần Windows thật: Vanguard là trình chống gian lận mức nhân (kernel) chỉ chạy trên Windows. Cách duy nhất là cài Windows song song (dual-boot). BytwX không giả vờ chạy được các game này.", "dialog-warning-symbolic")
         self.info_row(box, "Hiệu năng đồ hoạ", "Trong máy ảo, game 3D luôn chậm hoặc không chạy. Hãy thử trên máy thật với card đồ hoạ rời.", "video-display-symbolic")
         return sw
 
@@ -2937,7 +2936,6 @@ class PagesMixin4(PagesMixin3):
         self.act_row(box, "Chụp ảnh màn hình", "Chụp vùng chọn, cửa sổ hoặc toàn màn hình.", "camera-photo-symbolic",
                      lambda: self.launch("xfce4-screenshooter"), page="gaming", arrow=True)
         self.info_row(box, "Steam và Proton", "Cài Steam từ Gói ứng dụng BytwX, bật “Bật Proton cho mọi trò chơi khác” trong Cài đặt Steam để chơi game Windows. Trong máy ảo, game 3D sẽ rất chậm hoặc không chạy.", "applications-games-symbolic")
-        self.info_row(box, "Game có chống gian lận mức nhân", "Valorant, Liên Minh Huyền Thoại (Vanguard) không chạy trên Linux — cần cài Windows song song (dual-boot).", "dialog-warning-symbolic")
         return sw
 
     # ---------------- TRỢ NĂNG ----------------

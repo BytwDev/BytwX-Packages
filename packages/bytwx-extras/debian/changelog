@@ -5,8 +5,7 @@ bytwx-extras (1.0.1+bytwx3) bytwx; urgency=medium
   * Them bytwx-widgets (Super+Shift+W / launcher goc trai thanh tac vu): bang tien ich Thoi tiet, Lich,
     RAM/SSD/Pin; khong chay nen khi dong
   * Them bytwx-exe-helper + MimeType .exe: tro ly mo tep Windows (Office -> OnlyOffice/Office Web,
-    Photoshop -> Photopea/GIMP, ung dung nho -> Bottles, Steam -> Proton/GameMode; noi that Valorant/LoL
-    can Windows dual-boot vi Riot Vanguard)
+    Photoshop -> Photopea/GIMP, ung dung nho -> Bottles, Steam -> Proton/GameMode)
   * Them bytwx-record-screen: ghi man hinh bang ffmpeg x11grab vao ~/Videos/BytwX-Recordings
 
  -- Bytw <duonghoangkkirru138dz@gmail.com>  Thu, 24 Dec 2026 10:00:00 +0700
