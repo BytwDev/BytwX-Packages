@@ -272,6 +272,12 @@ jobs:
           ASSETS=(out/*.deb out/SHA256SUMS)
           [ -f out/update-manifest.json ] && ASSETS+=(out/update-manifest.json)
           if gh release view "$TAG" >/dev/null 2>&1; then
+            # Xoá asset cũ không còn trong bản build này (đổi version gói khi đẩy lại tag)
+            for old in $(gh release view "$TAG" --json assets -q '.assets[].name'); do
+              keep=0
+              for a in "${ASSETS[@]}"; do [ "$(basename "$a")" = "$old" ] && keep=1; done
+              [ "$keep" = "0" ] && { echo "Xoá asset cũ: $old"; gh release delete-asset "$TAG" "$old" --yes; } || true
+            done
             gh release upload "$TAG" "${ASSETS[@]}" --clobber
             gh release edit "$TAG" --notes-file release-notes.md
           else
