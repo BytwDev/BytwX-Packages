@@ -9,7 +9,9 @@
       "product": "BytwX Settings",
       "classification": "Giao diện",
       "date": "2026-12-24",
-      "packages": ["bytwx-center"]
+      "packages": [
+        "bytwx-center"
+      ]
     },
     {
       "id": "BX01002",
@@ -17,7 +19,9 @@
       "product": "BytwX Update",
       "classification": "Cập nhật",
       "date": "2026-12-24",
-      "packages": ["bytwx-update"]
+      "packages": [
+        "bytwx-update"
+      ]
     },
     {
       "id": "BX01003",
@@ -25,8 +29,18 @@
       "product": "Ứng dụng BytwX",
       "classification": "Giao diện",
       "date": "2026-12-24",
-      "packages": ["bytwx-clean", "bytwx-doctor", "bytwx-extras", "bytwx-firstboot", "bytwx-info",
-                  "bytwx-profile", "bytwx-restore", "bytwx-security", "bytwx-startup", "bytwx-uninstaller"]
+      "packages": [
+        "bytwx-clean",
+        "bytwx-doctor",
+        "bytwx-extras",
+        "bytwx-firstboot",
+        "bytwx-info",
+        "bytwx-profile",
+        "bytwx-restore",
+        "bytwx-security",
+        "bytwx-startup",
+        "bytwx-uninstaller"
+      ]
     },
     {
       "id": "BX01004",
@@ -34,7 +48,9 @@
       "product": "BytwX Settings",
       "classification": "Lỗi",
       "date": "2026-12-24",
-      "packages": ["bytwx-center"]
+      "packages": [
+        "bytwx-center"
+      ]
     },
     {
       "id": "BX01005",
@@ -51,6 +67,56 @@
       "classification": "Lỗi",
       "date": "2026-12-24",
       "packages": []
+    },
+    {
+      "id": "BX01007",
+      "title": "BytwX Settings 0.6: 12 muc kieu Windows 11, thanh tren co nha Cai dat + Tim cai dat, trang con breadcrumb, giao dien Sang/Toi Fluent dong bo, avatar tai khoan",
+      "product": "BytwX Settings",
+      "classification": "Giao dien",
+      "date": "2026-12-24",
+      "packages": [
+        "bytwx-center"
+      ]
+    },
+    {
+      "id": "BX01008",
+      "title": "BytwX Update 1.3: xac minh cheo SHA-256 giua update-manifest.json va SHA256SUMS, luu lich su ban va da cai (Lich su cap nhat), tam dung nhac 7 ngay, khong bao gio tu khoi dong lai",
+      "product": "BytwX Update",
+      "classification": "Cap nhat",
+      "date": "2026-12-24",
+      "packages": [
+        "bytwx-update"
+      ]
+    },
+    {
+      "id": "BX01009",
+      "title": "bytwx-snap (Super+Z): chon bo cuc cua so Hai cot 50/50, Ba cot 33/33/33, Chinh + phu 60/40; bytwx-widgets: bang Thoi tiet, Lich, RAM/SSD/Pin khong chay nen",
+      "product": "Tien ich BytwX",
+      "classification": "Tinh nang",
+      "date": "2026-12-24",
+      "packages": [
+        "bytwx-extras"
+      ]
+    },
+    {
+      "id": "BX01010",
+      "title": "Tro ly tep Windows bytwx-exe-helper: Office -> OnlyOffice/Office Web, Photoshop -> Photopea/GIMP, ung dung nho -> Bottles, Steam -> Proton/GameMode, noi that Valorant/LoL (Riot Vanguard) can Windows dual-boot",
+      "product": "Tien ich BytwX",
+      "classification": "Tinh nang",
+      "date": "2026-12-24",
+      "packages": [
+        "bytwx-extras"
+      ]
+    },
+    {
+      "id": "BX01011",
+      "title": "bytwx-record-screen: ghi man hinh bang ffmpeg x11grab vao ~/Videos/BytwX-Recordings, khong can daemon; 9 tien ich con an khoi menu Bat dau",
+      "product": "Tien ich BytwX",
+      "classification": "Tinh nang",
+      "date": "2026-12-24",
+      "packages": [
+        "bytwx-extras"
+      ]
     }
   ]
 }

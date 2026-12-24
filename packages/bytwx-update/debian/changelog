@@ -1,3 +1,13 @@
+bytwx-update (1.3+bytwx1) bytwx; urgency=medium
+
+  * Xac minh cheo SHA-256 giua update-manifest.json (packages[].sha256) va SHA256SUMS truoc khi cai;
+    lech nhau la tu choi cai ngay
+  * Luu lich su ban va da cai vao ~/.config/bytwx-update/history.json (id, tieu de, ngay gio, san pham,
+    phan loai, danh sach goi + sha256) de BytwX Settings > BytwX Update > Lich su cap nhat hien thi
+  * Giu nguyen: tam dung nhac 7 ngay, khong bao gio tu khoi dong lai may, apt-mark hold goi BytwX
+
+ -- Bytw <duonghoangkkirru138dz@gmail.com>  Thu, 24 Dec 2026 10:00:00 +0700
+
 bytwx-update (1.2+bytwx1) bytwx; urgency=medium
 
   * BytwX Update 1.2: bang ban sua loi BX0100x gon kieu Microsoft Update Catalog, doc tu update-manifest.json

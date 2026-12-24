@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+# language: bash · file: BytwX-Tools/bytwx-extras/bin/bytwx-record-screen
+# BytwX Record Screen — ghi toàn bộ màn hình vào ~/Videos/BytwX-Recordings (bấm lần nữa để dừng).
+#   Dùng ffmpeg x11grab (không cần daemon, không tốn RAM khi không ghi).
+#   bytwx-record-screen          bắt đầu / dừng ghi
+#   bytwx-record-screen stop     dừng ghi nếu đang ghi
+#   bytwx-record-screen status   cho biết có đang ghi hay không
+set -euo pipefail
+
+say() { printf '%s\n' "$*"; }
+notify() {
+  command -v notify-send >/dev/null 2>&1 && notify-send -a "BytwX" -i media-record "Ghi màn hình" "$*" >/dev/null 2>&1 || true
+}
+
+RUN_DIR="${XDG_RUNTIME_DIR:-/tmp}"
+PIDFILE="$RUN_DIR/bytwx-record-screen.pid"
+OUTFILE="$RUN_DIR/bytwx-record-screen.out"
+OUTDIR="${XDG_VIDEOS_DIR:-$HOME/Videos}/BytwX-Recordings"
+
+if ! command -v ffmpeg >/dev/null 2>&1; then
+  say "Chưa cài ffmpeg — cần ffmpeg để ghi màn hình (Hệ thống › Nâng cao hoặc Ứng dụng › Gói ứng dụng BytwX)."
+  notify "Chưa cài ffmpeg nên chưa ghi được màn hình."
+  exit 1
+fi
+
+if [ ! -f "$PIDFILE" ] && command -v pgrep >/dev/null 2>&1; then
+  # pidfile mất nhưng tiến trình vẫn còn (hiếm) — không xử lý gì thêm
+  :
+fi
+
+stop_rec() {
+  if [ ! -f "$PIDFILE" ]; then
+    say "Hiện không có bản ghi nào đang chạy."
+    return 0
+  fi
+  local pid file
+  pid="$(cat "$PIDFILE" 2>/dev/null || true)"
+  file="$(cat "$OUTFILE" 2>/dev/null || true)"
+  rm -f "$PIDFILE" "$OUTFILE"
+  if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+    kill -INT "$pid" 2>/dev/null || true
+    for _ in $(seq 1 25); do
+      kill -0 "$pid" 2>/dev/null || break
+      sleep 0.2
+    done
+    kill -0 "$pid" 2>/dev/null && kill -TERM "$pid" 2>/dev/null || true
+  fi
+  if [ -n "$file" ] && [ -s "$file" ]; then
+    say "Đã dừng ghi. Tệp video: $file"
+    notify "Đã lưu video: $(basename "$file")"
+  else
+    say "Đã dừng ghi nhưng chưa thấy tệp video (có thể bộ ghi chưa kịp tạo)."
+  fi
+}
+
+case "${1:-toggle}" in
+  --help|-h)
+    sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'
+    exit 0 ;;
+  stop)
+    stop_rec; exit 0 ;;
+  status)
+    if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE" 2>/dev/null || echo 0)" 2>/dev/null; then
+      say "Đang ghi màn hình: $(cat "$OUTFILE" 2>/dev/null || true)"
+    else
+      say "Không ghi màn hình."
+    fi
+    exit 0 ;;
+  toggle|start)
+    if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE" 2>/dev/null || echo 0)" 2>/dev/null; then
+      stop_rec; exit 0
+    fi
+    rm -f "$PIDFILE" "$OUTFILE"
+    [ -n "${DISPLAY:-}" ] || { say "Cần chạy trong phiên đồ hoạ X11."; exit 1; }
+    RES="$(xdpyinfo 2>/dev/null | awk '/dimensions:/ {print $2; exit}' || true)"
+    if [ -z "$RES" ]; then
+      RES="$(xrandr --current 2>/dev/null | awk '/current [0-9]+ x [0-9]+/ {for(i=1;i<=NF;i++) if($i=="current"){print $(i+1)"x"$(i+3); exit}}' || true)"
+    fi
+    [ -n "$RES" ] || RES="1920x1080"
+    mkdir -p "$OUTDIR"
+    FILE="$OUTDIR/Quay-man-hinh-$(date +%Y%m%d-%H%M%S).mp4"
+    nohup ffmpeg -hide_banner -loglevel error -nostdin -f x11grab -framerate 30 -video_size "$RES" -i "${DISPLAY}.0" \
+      -c:v libx264 -preset ultrafast -crf 23 -pix_fmt yuv420p -movflags +faststart "$FILE" >/dev/null 2>&1 &
+    PID=$!
+    sleep 0.6
+    if ! kill -0 "$PID" 2>/dev/null; then
+      say "Không bắt đầu được bộ ghi màn hình. Hãy kiểm tra ffmpeg còn hoạt động không."
+      notify "Không bắt đầu được ghi màn hình."
+      exit 1
+    fi
+    printf '%s\n' "$PID" > "$PIDFILE"
+    printf '%s\n' "$FILE" > "$OUTFILE"
+    say "Đang ghi màn hình ($RES, 30 khung hình/giây). Bấm lại để dừng."
+    notify "Đang ghi màn hình. Bấm lại để dừng."
+    ;;
+  *)
+    say "Không hiểu lệnh: $1"
+    exit 2 ;;
+esac

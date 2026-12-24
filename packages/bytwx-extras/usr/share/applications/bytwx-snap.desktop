@@ -1,0 +1,11 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Chia cửa sổ nhanh
+Comment=Chọn bố cục 2 cột, 3 cột hoặc 60/40 cho cửa sổ đang dùng (Super + Z)
+Exec=bytwx-snap
+Icon=window-new
+Terminal=false
+NoDisplay=true
+Categories=Utility;
+Keywords=chia cửa sổ;snap;layout;

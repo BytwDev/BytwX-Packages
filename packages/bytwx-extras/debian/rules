@@ -20,4 +20,8 @@ override_dh_fixperms:
 	         debian/bytwx-extras/usr/bin/bytwx-thunar-actions \
 	         debian/bytwx-extras/usr/bin/bytwx-notify-watch \
 	         debian/bytwx-extras/usr/bin/bytwx-shortcuts \
-	         debian/bytwx-extras/usr/bin/bytwx-analyze-disk
+	         debian/bytwx-extras/usr/bin/bytwx-analyze-disk \
+	         debian/bytwx-extras/usr/bin/bytwx-snap \
+	         debian/bytwx-extras/usr/bin/bytwx-widgets \
+	         debian/bytwx-extras/usr/bin/bytwx-exe-helper \
+	         debian/bytwx-extras/usr/bin/bytwx-record-screen

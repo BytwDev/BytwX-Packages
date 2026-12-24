@@ -1,0 +1,11 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Bảng tiện ích
+Comment=Xem thời tiết, lịch và bộ nhớ RAM/SSD
+Exec=bytwx-widgets
+Icon=x-office-calendar
+Terminal=false
+NoDisplay=false
+Categories=Utility;
+Keywords=tiện ích;thời tiết;lịch;ram;ssd;widgets;

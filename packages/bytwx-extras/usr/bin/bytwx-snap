@@ -1,0 +1,254 @@
+#!/usr/bin/env python3
+# language: Python 3 (PyGObject GTK3) · file: BytwX-Tools/bytwx-extras/bin/bytwx-snap
+# BytwX Snap Layouts — hộp chọn bố cục cửa sổ (Super + Z).
+#   Hai cột (50/50) · Ba cột (33/33/33) · 60/40 (cửa sổ chính + phụ)
+#   Dùng wmctrl + xprop (xfwm4) — không cần daemon, không tốn RAM nền.
+# Chạy: bytwx-snap            mở hộp chọn bố cục
+#       bytwx-snap 2col|3col|60       áp dụng ngay không mở hộp
+
+import os
+import re
+import subprocess
+import sys
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gdk, Gtk  # noqa: E402
+
+LAYOUTS = [
+    ("2col", "Hai cột", "50 / 50", 2, [0.5, 0.5]),
+    ("3col", "Ba cột", "33 / 33 / 33", 3, [1 / 3.0, 1 / 3.0, 1 / 3.0]),
+    ("60", "Cửa sổ chính + phụ", "60 / 40", 2, [0.6, 0.4]),
+]
+
+
+def run(args, timeout=8):
+    try:
+        p = subprocess.run(args, capture_output=True, text=True, timeout=timeout, errors="replace")
+        return p.returncode, (p.stdout + p.stderr).strip()
+    except FileNotFoundError:
+        return 127, "missing"
+    except Exception as exc:  # noqa: BLE001
+        return 1, str(exc)
+
+
+def notify(msg):
+    run(["notify-send", "-a", "BytwX", "-i", "window-new", "Chia cửa sổ", msg], timeout=5)
+
+
+def screen_geometry():
+    w, h = 1280, 800
+    try:
+        from gi.repository import Gdk as _G
+        d = _G.Display.get_default()
+        if d is not None:
+            m = d.get_monitor_at_window(d.get_active_window() or d.get_default_window()) if hasattr(d, "get_monitor_at_window") else None
+            if m is not None:
+                g = m.get_geometry()
+                return g.x, g.y, g.width, g.height
+            s = d.get_default_screen()
+            w, h = s.get_width(), s.get_height()
+    except Exception:  # noqa: BLE001
+        pass
+    rc, out = run(["xrandr", "--current"], timeout=5)
+    if rc == 0:
+        m = re.search(r"current (\d+) x (\d+)", out)
+        if m:
+            w, h = int(m.group(1)), int(m.group(2))
+    return 0, 0, w, h
+
+
+def panel_height():
+    rc, out = run(["xfconf-query", "-c", "xfce4-panel", "-p", "/panels/panel-1/size"], timeout=4)
+    try:
+        return int(out.strip()) + 8 if rc == 0 else 48
+    except ValueError:
+        return 48
+
+
+def active_window():
+    for cmd in (["xdotool", "getactivewindow"],):
+        rc, out = run(cmd, timeout=4)
+        if rc == 0 and out.strip().isdigit():
+            return "0x%08x" % int(out.strip())
+    rc, out = run(["xprop", "-root", "_NET_ACTIVE_WINDOW"], timeout=4)
+    if rc == 0:
+        m = re.search(r"window id # (0x[0-9a-fA-F]+)", out)
+        if m:
+            return m.group(1)
+    return None
+
+
+def list_windows():
+    rc, out = run(["wmctrl", "-l"], timeout=5)
+    res = []
+    if rc == 0:
+        for line in out.splitlines():
+            p = line.split(None, 3)
+            if len(p) >= 3:
+                res.append((p[0].lower(), p[2], p[3] if len(p) > 3 else ""))
+    return res
+
+
+def apply_layout(key):
+    if not run(["wmctrl", "-m"], timeout=4)[0] == 0:
+        notify("Máy chưa có wmctrl nên không chia được cửa sổ. Hãy nhấn Super + phím mũi tên trái/phải để chia đôi.")
+        return 1
+    lay = next((x for x in LAYOUTS if x[0] == key), LAYOUTS[0])
+    _key, name, ratio, count, fracs = lay
+    sx, sy, sw, sh = screen_geometry()
+    usable_h = sh - panel_height()
+    active = active_window()
+    wins = list_windows()
+    ids = [w[0] for w in wins if active and w[0] not in (active.lower(),) and w[1] == "0"]
+    order = ([active.lower()] if active else []) + ids
+    if not active and ids:
+        order = ids
+    if not order:
+        notify("Không tìm thấy cửa sổ nào đang mở. Hãy mở ứng dụng cần chia trước.")
+        return 1
+    x = sx
+    placed = 0
+    for i in range(count):
+        if i < len(order):
+            wid = order[i]
+        else:
+            wid = order[0]
+        w = int(round(sw * fracs[i]))
+        if i == count - 1:
+            w = sx + sw - x
+        rc, _o = run(["wmctrl", "-i", "-r", wid, "-b", "remove,maximized_vert,maximized_horz"], timeout=5)
+        run(["wmctrl", "-i", "-r", wid, "-e", "0,%d,%d,%d,%d" % (x, sy + 28, w, max(120, usable_h - 28))], timeout=5)
+        x += w
+        placed += 1
+    if len(order) < count:
+        notify("Đã áp dụng bố cục %s cho %d cửa sổ. Mở thêm ứng dụng để điền đủ chỗ trống." % (name, len(order)))
+    else:
+        notify("Đã chia theo bố cục %s (%s)." % (name, ratio))
+    return 0
+
+
+CSS = """
+window { background-color: transparent; }
+.snap-box { background-color: #202020; color: #f3f3f3; border: 1px solid rgba(255,255,255,0.10); border-radius: 12px; padding: 16px; }
+.snap-title { font-size: 13pt; font-weight: 700; color: #f3f3f3; }
+.snap-sub { color: #a6a6a6; font-size: 9pt; }
+.snap-item { background-color: #2b2b2b; border: 1px solid rgba(255,255,255,0.065); border-radius: 8px; padding: 10px 12px; }
+.snap-item:hover { background-color: #343434; border-color: #60cdff; }
+.snap-name { font-weight: 600; color: #f3f3f3; }
+.snap-ratio { color: #a6a6a6; font-size: 9pt; }
+.backdrop-light .snap-box { background-color: #f3f3f3; color: #1a1a1a; border-color: rgba(0,0,0,0.10); }
+.backdrop-light .snap-title { color: #1a1a1a; }
+.backdrop-light .snap-sub, .backdrop-light .snap-ratio { color: #666666; }
+.backdrop-light .snap-item { background-color: #fbfbfb; border-color: rgba(0,0,0,0.065); }
+.backdrop-light .snap-item:hover { background-color: #e9f3fb; border-color: #0067c0; }
+.backdrop-light .snap-name { color: #1a1a1a; }
+"""
+
+
+def mode_light():
+    cfg = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config")), "bytwx", "theme.mode")
+    try:
+        with open(cfg, encoding="utf-8") as fh:
+            return fh.readline().strip() == "light"
+    except OSError:
+        return False
+
+
+def preview_grid(box, key):
+    g = Gtk.Box(spacing=3)
+    g.set_size_request(74, 44)
+    for i, frac in enumerate(next(x[4] for x in LAYOUTS if x[0] == key)):
+        cell = Gtk.Box()
+        cell.set_size_request(max(8, int(72 * frac)), 42)
+        cell.get_style_context().add_class("snap-cell")
+        g.pack_start(cell, False, False, 0)
+    return g
+
+
+def show_chooser():
+    win = Gtk.Window(title="Chia cửa sổ")
+    win.set_decorated(False)
+    win.set_resizable(False)
+    win.set_keep_above(True)
+    win.set_skip_taskbar_hint(True)
+    win.set_skip_pager_hint(True)
+    win.set_type_hint(Gdk.WindowTypeHint.POPUP_MENU)
+    win.set_position(Gtk.WindowPosition.CENTER)
+    prov = Gtk.CssProvider()
+    extra = ".snap-cell { background-color: #60cdff; border-radius: 3px; min-height: 42px; }\n"
+    extra_l = ".backdrop-light .snap-cell { background-color: #0067c0; }\n"
+    prov.load_from_data((CSS + extra + extra_l).encode("utf-8"))
+    Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+    outer = Gtk.Box()
+    outer.get_style_context().add_class("snap-box")
+    outer.set_spacing(10)
+    outer.set_orientation(Gtk.Orientation.VERTICAL)
+    if mode_light():
+        win.get_style_context().add_class("backdrop-light")
+    t = Gtk.Label(label="Chọn bố cục cửa sổ", xalign=0)
+    t.get_style_context().add_class("snap-title")
+    s = Gtk.Label(label="Áp dụng cho cửa sổ đang dùng và các cửa sổ đang mở khác. Esc để đóng.", xalign=0)
+    s.get_style_context().add_class("snap-sub")
+    outer.pack_start(t, False, False, 0)
+    outer.pack_start(s, False, False, 0)
+    row = Gtk.Box(spacing=10)
+    for key, name, ratio, _c, _f in LAYOUTS:
+        btn = Gtk.Button()
+        btn.get_style_context().add_class("snap-item")
+        btn.set_relief(Gtk.ReliefStyle.NONE)
+        inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        inner.pack_start(preview_grid(inner, key), False, False, 0)
+        nl = Gtk.Label(label=name, xalign=0)
+        nl.get_style_context().add_class("snap-name")
+        rl = Gtk.Label(label=ratio, xalign=0)
+        rl.get_style_context().add_class("snap-ratio")
+        inner.pack_start(nl, False, False, 0)
+        inner.pack_start(rl, False, False, 0)
+        btn.add(inner)
+
+        def go(_b, k=key):
+            win.destroy()
+            GLib.idle_add(lambda: (apply_layout(k), False)[1])
+        btn.connect("clicked", go)
+        row.pack_start(btn, False, False, 0)
+    outer.pack_start(row, False, False, 0)
+    win.add(outer)
+    win.connect("key-press-event", lambda _w, e: (win.destroy(), True)[1] if e.keyval == Gdk.KEY_Escape else False)
+    win.show_all()
+    return win
+
+
+try:
+    from gi.repository import GLib  # noqa: E402
+except Exception:  # noqa: BLE001
+    GLib = None
+
+
+def main():
+    args = sys.argv[1:]
+    if args and args[0] in ("--help", "-h"):
+        print("bytwx-snap — chia cửa sổ nhanh (Super + Z)\n"
+              "  bytwx-snap              mở hộp chọn bố cục\n"
+              "  bytwx-snap 2col|3col|60 áp dụng ngay")
+        return 0
+    if args and args[0] in ("2col", "3col", "60"):
+        return apply_layout(args[0])
+    if not os.environ.get("DISPLAY") and not os.environ.get("WAYLAND_DISPLAY"):
+        print("Cần chạy trong phiên đồ hoạ X11.")
+        return 1
+    if GLib is None:
+        return 1
+    win = show_chooser()
+
+    def focus_out(*_a):
+        return False
+    # Tự đóng khi mất focus (bấm ra ngoài)
+    win.connect("focus-out-event", lambda *_a: (win.destroy(), False)[1])
+    Gtk.main()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

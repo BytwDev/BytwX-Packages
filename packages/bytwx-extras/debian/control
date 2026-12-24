@@ -9,5 +9,10 @@ Package: bytwx-extras
 Architecture: all
 Depends: python3, python3-gi, gir1.2-gtk-3.0, bash, coreutils, procps, util-linux, network-manager, libnotify-bin
 Recommends: rofi, tesseract-ocr, tesseract-ocr-vie, xclip, qrencode, redshift, xfce4-clipman-plugin, xdotool, wmctrl, imagemagick, zip, p7zip-full, baobab, ncdu, zenity, xfce4-terminal, pkexec | policykit-1
-Description: bytwx-extras — bộ tiện ích UX hằng ngày (kiểu Windows 11 + PowerToys)
+Description: bytwx-extras — bo tien ich UX hang ngay (kieu Windows 11 + PowerToys)
+ Lich su bang tam (Super+V), Spotlight tim kiem nhanh, OCR lay chu tu man hinh, chia cua so nhanh
+ bytwx-snap (Super+Z: 2 cot / 3 cot / 60-40), bang tien ich bytwx-widgets (Thoi tiet, Lich, RAM/SSD/Pin),
+ tro ly tep Windows bytwx-exe-helper (.exe -> OnlyOffice/Photopea/Bottles/Steam, canh bao that cho
+ Vanguard), ghi man hinh bytwx-record-screen (ffmpeg), Tap trung, Anh sang ban dem, Doi DNS, QR Wi-Fi,
+ cong tac Micro/Camera/Bluetooth, xu ly chuot phai Thunar, canh bao nhe nhang va the phim tat (Super+/).
  Clipboard history (Super+V), Spotlight tìm kiếm nhanh (Alt+Space, rofi), OCR lấy chữ từ màn hình tiếng Việt/Anh, chế độ Game/Hiệu năng (boost), Tập trung hẹn giờ, ánh sáng đêm tự động (redshift + user timer), đổi DNS 1 chạm (Cloudflare/Quad9/AdGuard), mã QR chia sẻ Wi-Fi, công tắc Micro/Camera/Bluetooth, xử lý chuột phải Thunar (quét virus, VS Code, đổi ảnh, dung lượng, LocalSend, nén zip/7z), cảnh báo nhẹ nhàng (ổ đầy, CPU nóng, DB ClamAV cũ, chưa có Timeshift — timer mỗi giờ) và thẻ phím tắt (Super+/).

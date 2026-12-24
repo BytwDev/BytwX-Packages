@@ -1,0 +1,11 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Ghi màn hình
+Comment=Bắt đầu hoặc dừng ghi toàn bộ màn hình vào thư mục Video
+Exec=bytwx-record-screen
+Icon=media-record
+Terminal=false
+NoDisplay=true
+Categories=AudioVideo;
+Keywords=ghi màn hình;record;quay;

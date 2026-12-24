@@ -1,3 +1,19 @@
+bytwx-center (0.6+bytwx1) bytwx; urgency=medium
+
+  * BytwX Settings 0.6: viet lai theo kieu Windows 11 voi 12 muc sidebar icon mau (khong dong hop):
+    Trang chu, He thong, Bluetooth va thiet bi, Mang va internet, Ca nhan hoa, Ung dung, Tai khoan,
+    Thoi gian va ngon ngu, Choi tro choi, Tro nang, Quyen rieng tu va bao mat, BytwX Update
+  * Thanh tren: nut quay lai, nhan Cai dat, o Tim cai dat bo tron can giua (tim moi hang + trang con)
+  * Trang con that voi breadcrumb (vd He thong > Man hinh): Man hinh (do sang, anh sang ban dem, ICC SDR,
+    ti le, do phan giai), Am thanh (loa, micro, nghe thu micro, tron am luong tung ung dung), Nguon,
+    Luu tru (thanh dung luong SSD, tu dong don tep tam, don ngay), Phuc hoi, May in va may quet (CUPS),
+    Thiet bi di dong (LocalSend + mo cong 53317), Wi-Fi (quet + mat khau), Tuong lua, Ung dung Windows (.exe),
+    Mui gio / Ngon ngu / Kieu go Telex-VNI / Giong noi (eSpeak NG), Tro nang 5 nhom, Quyen rieng tu,
+    BytwX Update (Lich su cap nhat, Tuy chon nang cao: gio hoat dong, khong tu khoi dong lai, xac minh SHA-256)
+  * Giao dien Sang/Toi Fluent dong bo; moi thong bao tieng Viet tu nhien, khong co AI, log ky thuat an
+
+ -- Bytw <duonghoangkkirru138dz@gmail.com>  Thu, 24 Dec 2026 10:00:00 +0700
+
 bytwx-center (0.5+bytwx1) bytwx; urgency=medium
 
   * BytwX Settings 0.5: viet lai giao dien kieu Windows 11 (Fluent Dark) — sidebar + o tim kiem + 8 trang the cai dat
