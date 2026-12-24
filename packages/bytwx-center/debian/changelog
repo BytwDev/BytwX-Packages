@@ -1,3 +1,11 @@
+bytwx-center (0.6+bytwx3) bytwx; urgency=medium
+
+  * Viet lai chu hien thi: bo cau dai dong, bo ngoac don ky thuat khoi giao dien
+  * Dong nhat ten goi BytwX 0.2 (ve Gioi thieu, --version, Bang Update)
+  * Ma ban va BX01.YYYYMMDD.NN: bo vi du ma khoi Lich su cap nhat
+
+ -- Bytw <duonghoangkkirru138dz@gmail.com>  Thu, 24 Dec 2026 10:00:00 +0700
+
 bytwx-center (0.6+bytwx2) bytwx; urgency=medium
 
   * Phont chu he thong Be Vietnam Pro (Cai dat > Ca nhan hoa > Phong chu), Terminal giu JetBrains Mono

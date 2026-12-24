@@ -2,7 +2,7 @@
 Version=1.0
 Type=Application
 Name=Chia cửa sổ nhanh
-Comment=Chọn bố cục 2 cột, 3 cột hoặc 60/40 cho cửa sổ đang dùng (Super + Z)
+Comment=Chọn bố cục 2 cột, 3 cột hoặc 60/40
 Exec=bytwx-snap
 Icon=window-new
 Terminal=false

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # language: Python 3 (PyGObject GTK3) · file: BytwX-Tools/bytwx-update/bytwx-update
-# BytwX Update 1.3 — trung tâm cập nhật HỢP NHẤT của BytwX (thay cho mintupdate):
-# 1.3: xác minh chéo SHA-256 giữa update-manifest.json và SHA256SUMS trước khi cài,
+# BytwX Update — trung tâm cập nhật hợp nhất của BytwX:
+#      xác minh chéo SHA-256 giữa update-manifest.json và SHA256SUMS trước khi cài,
 #      lưu lịch sử bản vá đã cài vào ~/.config/bytwx-update/history.json (Settings đọc lại),
 #      không bao giờ tự khởi động lại máy, tạm dừng nhắc 7 ngày.
 #   - Gói BytwX tự build : lấy GitHub Release mới nhất của BytwDev/BytwX-Packages,
@@ -14,7 +14,7 @@
 # 1.1: nhắc tự động tạo mốc BytwX Restore trước update lớn (nếu quá 7 ngày chưa có mốc),
 #      banner kernel/thư viện lõi kèm hướng dẫn khôi phục + nút BytwX Restore, nút mở Restore,
 #      empty state cài Timeshift khi chưa có.
-# 1.2: giao diện Fluent Dark kiểu Windows 11; bảng "Bản sửa lỗi BX0100x" gọn kiểu Microsoft Update
+# 1.2: giao diện Fluent Dark kiểu Windows 11; bảng bản vá gọn kiểu Microsoft Update Catalog
 #      Catalog (Mã · Tiêu đề · Sản phẩm · Phân loại · Ngày · Dung lượng) đọc từ update-manifest.json;
 #      nhật ký cập nhật THU GỌN mặc định (bấm để mở); kiểm tra phiên bản theo danh sách packages[]
 #      trong manifest (mỗi gói một phiên bản riêng trong cùng dòng v0.1).
@@ -209,7 +209,7 @@ def check_bytwx_packages(info):
         return False, "Release mới nhất chưa có gói .deb"
     tag = info.get("tag") or "?"
     man = info.get("manifest") or {}
-    # Dòng cập nhật lớn (vd v0.1) gom nhiều bản sửa lỗi BX0100x; mỗi gói có phiên bản riêng
+    # Dòng cập nhật lớn (vd v0.1) gom nhiều bản vá (mã BX01.YYYYMMDD.NN); mỗi gói có phiên bản riêng
     # trong manifest.packages[]. So từng gói với bản đang cài (không so theo một version chung).
     man_pkgs = man.get("packages") if isinstance(man.get("packages"), list) else []
     if man_pkgs:
@@ -546,7 +546,7 @@ def launch_gui():
                 grid.attach(btn, 2, i, 1, 1)
             outer.pack_start(grid, False, False, 0)
 
-            # Bảng bản sửa lỗi BX0100x — gọn kiểu Microsoft Update Catalog
+            # Bảng bản vá — gọn kiểu Microsoft Update Catalog
             fx_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
             fx_card.get_style_context().add_class("card")
             fx_hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
@@ -787,18 +787,30 @@ def launch_gui():
             self._lock(False)
             self._refresh_header()
 
+        @staticmethod
+        def _fix_key(fid):
+            # Mã mới: BX01.20261224.NN — sắp theo (dòng, ngày, số thứ tự).
+            # Mã cũ BX010xx (lịch sử đã lưu trên máy) vẫn đọc được, xếp sau cùng.
+            m = re.fullmatch(r"BX(\d{2})\.(\d{8})\.(\d{2})", str(fid))
+            if m:
+                return (m.group(1), m.group(2), int(m.group(2)[4:6]), int(m.group(3)), 0)
+            m2 = re.fullmatch(r"BX(\d{2})(\d{3})", str(fid))
+            if m2:
+                return (m2.group(1), "00000000", 0, int(m2.group(2)), 1)
+            return ("99", "99999999", 99, 99, 2)
+
         def _fill_fixes(self, manifest):
-            """Đổ bảng BX0100x từ manifest.fixes (nếu release có update-manifest.json)."""
+            """Đổ bảng bản vá từ manifest.fixes (nếu release có update-manifest.json)."""
             self.fixes_store.clear()
             if not isinstance(manifest, dict):
                 self.lbl_fixes.set_text("Chưa có update-manifest.json trong bản phát hành.")
                 return
             fixes = manifest.get("fixes") if isinstance(manifest.get("fixes"), list) else []
+            fixes = sorted((f for f in fixes if isinstance(f, dict)),
+                           key=lambda fx: self._fix_key(fx.get("id")))
             line = str(manifest.get("line") or manifest.get("tag") or "")
             shown = 0
             for fx in fixes:
-                if not isinstance(fx, dict):
-                    continue
                 pkgs = fx.get("packages") if isinstance(fx.get("packages"), list) else []
                 pnames = ", ".join(str(p.get("name") or "") for p in pkgs
                                    if isinstance(p, dict) and p.get("name"))
@@ -1114,7 +1126,7 @@ def main():
     if "--check" in args:
         return cli_check(notify="--notify" in args)
     if "--help" in args or "-h" in args:
-        print("BytwX Update 1.3\n"
+        print("BytwX Update\n"
               "  bytwx-update               mở giao diện cập nhật hợp nhất\n"
               "  bytwx-update --check       kiểm tra nhanh (dùng cho systemd timer)\n"
               "  bytwx-update --check --notify  kiểm tra + báo bằng notify-send nếu có bản mới")

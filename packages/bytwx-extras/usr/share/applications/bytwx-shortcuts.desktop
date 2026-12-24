@@ -2,7 +2,7 @@
 Version=1.0
 Type=Application
 Name=Phím tắt BytwX
-Comment=Xem nhanh mọi phím tắt của BytwX (Super + /)
+Comment=Xem phím tắt của BytwX
 Exec=bytwx-shortcuts
 Icon=input-keyboard
 Terminal=false

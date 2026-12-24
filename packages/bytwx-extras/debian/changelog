@@ -1,3 +1,10 @@
+bytwx-extras (1.0.1+bytwx5) bytwx; urgency=medium
+
+  * bytwx-exe-helper: rut gon loi dan danh muc ung dung
+  * Rut gon Comment trong cac file .desktop
+
+ -- Bytw <duonghoangkkirru138dz@gmail.com>  Thu, 24 Dec 2026 10:00:00 +0700
+
 bytwx-extras (1.0.1+bytwx4) bytwx; urgency=medium
 
   * bytwx-snap: xep dung ban lam viec hien tai (wmctrl -d), dong/Esc/focus-out thoat Gtk.main() sach se

@@ -177,24 +177,24 @@ class ExeHelper(Gtk.Window):
             elif doc_ext and have("libreoffice"):
                 launch(["libreoffice", self.path], "Chưa cài OnlyOffice — đã mở tài liệu bằng LibreOffice.")
             else:
-                self.set_note("Chưa cài OnlyOffice trên máy. Hãy cài trong Ứng dụng › Gói ứng dụng BytwX (Sáng tạo nội dung) hoặc mở bằng Office Web (trình duyệt).")
-        add_item("Miễn phí", "OnlyOffice — tương thích Word, Excel, PowerPoint", "Mở đúng bố cục tài liệu Office, lưu lại .docx/.xlsx/.pptx dễ dàng.", onlyoffice, suggest=office)
+                self.set_note("Chưa cài OnlyOffice. Cài trong Ứng dụng › Gói ứng dụng BytwX, hoặc dùng Office Web.")
+        add_item("Miễn phí", "OnlyOffice", "Tương thích Word, Excel, PowerPoint.", onlyoffice, suggest=office)
         libre = "libreoffice"
         if have(libre):
-            add_item("Đã cài", "LibreOffice Writer / Calc / Impress", "Bộ văn phòng đã có sẵn trên nhiều máy BytwX — mở tài liệu nhanh không cần mạng.",
+            add_item("Đã cài", "LibreOffice", "Mở tài liệu không cần mạng.",
                      lambda _b: launch(["libreoffice"] + ([self.path] if self.path and os.path.exists(self.path) else [])))
-        add_item("Trình duyệt", "Office Web (office.com)", "Không cần cài gì: soạn và xem tài liệu Word/Excel/PowerPoint trên trình duyệt (cần Internet).",
+        add_item("Trình duyệt", "Office Web", "Soạn và xem tài liệu trên trình duyệt, cần Internet.",
                  lambda _b: (open_url("https://www.office.com/"), self.set_note("Đã mở Office Web trong trình duyệt.")))
 
         # 2. Photoshop
-        add_item("Trình duyệt", "Photopea — giống Photoshop, không cần cài", "Mở tệp .psd/.psb trực tiếp trên trình duyệt, hỗ trợ lớp, mặt nạ, bộ lọc (cần Internet).",
-                 lambda _b: (open_url("https://www.photopea.com/"), self.set_note("Kéo tệp ảnh hoặc tệp .psd của bạn thả vào Photopea để mở.")), suggest=photoshop)
+        add_item("Trình duyệt", "Photopea", "Giống Photoshop, chạy trên trình duyệt, cần Internet.",
+                 lambda _b: (open_url("https://www.photopea.com/"), self.set_note("Kéo tệp ảnh hoặc .psd vào Photopea để mở.")), suggest=photoshop)
         def gimp(_b=None):
             if have("gimp"):
                 launch(["gimp"] + ([self.path] if self.path and os.path.exists(self.path) else []))
             else:
-                self.set_note("Chưa cài GIMP. Hãy cài GIMP trong Ứng dụng › Gói ứng dụng BytwX (Đồ hoạ) — miễn phí và mạnh mẽ cho công việc nâng cao.")
-        add_item("Miễn phí", "GIMP — chỉnh ảnh chuyên nghiệp", "Công cụ mã nguồn mở thay thế Photoshop cho chỉnh ảnh, ghép lớp và xuất ảnh.", gimp)
+                self.set_note("Chưa cài GIMP. Cài trong Ứng dụng › Gói ứng dụng BytwX.")
+        add_item("Miễn phí", "GIMP", "Chỉnh ảnh, ghép lớp, xuất ảnh.", gimp)
 
         # 3. Bottles
         def bottles(_b=None):
@@ -204,7 +204,7 @@ class ExeHelper(Gtk.Window):
                 prefix = ["bottles-cli"]
             else:
                 open_url("https://usebottles.com/")
-                self.set_note("Chưa cài Bottles. Bottles giúp chạy phần mềm Windows nhỏ qua Wine. Hãy cài Bottles từ Flatpak (Flathub) hoặc trong Ứng dụng › Gói ứng dụng BytwX.")
+                self.set_note("Chưa cài Bottles. Cài từ Flathub hoặc Ứng dụng › Gói ứng dụng BytwX.")
                 return
             if not self.path or not os.path.exists(self.path):
                 launch([*prefix, "run", "-b", "Default"], "Đang mở Bottles — chọn (hoặc tạo) bình chứa rồi thêm tệp .exe vào.")
@@ -219,15 +219,15 @@ class ExeHelper(Gtk.Window):
                         break
             launch([*prefix, "run", "-b", bottle, "-e", self.path],
                    "Đang chạy tệp .exe trong bình Bottles “%s”…" % bottle)
-        add_item("Wine", "Bottles — chạy ứng dụng Windows nhỏ", "Phù hợp với tiện ích, phần mềm văn phòng cũ, công cụ nhỏ. Không phải .exe nào cũng chạy được.", bottles)
+        add_item("Wine", "Bottles", "Chạy phần mềm Windows nhỏ; không phải .exe nào cũng chạy được.", bottles)
 
         # 4. Steam
         def steam_fn(_b=None):
             if have("steam"):
                 launch(["steam"], "Đang mở Steam. Trong Steam: Cài đặt › Tương thích › bật “Bật Proton cho mọi trò chơi khác”. Với game nặng, thêm lệnh khởi chạy: gamemoderun %command%.")
             else:
-                self.set_note("Chưa cài Steam. Hãy cài Steam (bản Linux) trong Ứng dụng › Gói ứng dụng BytwX, sau đó bật Proton để chơi game Windows.")
-        add_item("Proton", "Steam — chơi game Windows bằng Proton", "Steam chạy bản Linux, bật Proton để chơi hàng nghìn game Windows. Thêm GameMode để tối ưu hiệu năng.", steam_fn, suggest=steam)
+                self.set_note("Chưa cài Steam. Cài trong Ứng dụng › Gói ứng dụng BytwX rồi bật Proton.")
+        add_item("Proton", "Steam", "Bật Proton để chơi game Windows.", steam_fn, suggest=steam)
 
         box.pack_start(self.note, False, False, 0)
         foot = Gtk.Box(spacing=8)

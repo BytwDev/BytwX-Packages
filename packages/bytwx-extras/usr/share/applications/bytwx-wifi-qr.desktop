@@ -2,7 +2,7 @@
 Version=1.0
 Type=Application
 Name=Chia sẻ Wi-Fi bằng mã QR
-Comment=Tạo mã QR để điện thoại quét và vào mạng không cần gõ mật khẩu
+Comment=Điện thoại quét mã để vào Wi-Fi
 Exec=bytwx-wifi-qr
 Icon=network-wireless
 Terminal=false

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # language: Python 3 (PyGObject GTK3) · file: BytwX-Tools/bytwx-center/bytwx-center
-# BytwX Settings 0.6 — trung tâm cài đặt hợp nhất kiểu Windows 11 (Fluent, Sáng/Tối).
+# Cài đặt BytwX — trung tâm cài đặt kiểu Windows 11 (Fluent, Sáng/Tối).
 #   Thanh tiêu đề: ← quay lại · nhãn "Cài đặt" · ô "Tìm cài đặt" bo tròn căn giữa.
 #   Sidebar: ảnh đại diện tròn + tài khoản cục bộ + 12 mục icon màu (không đóng hộp viền vuông).
 #   12 trang: Trang chủ · Hệ thống · Bluetooth và thiết bị · Mạng và internet · Cá nhân hoá ·
@@ -29,7 +29,7 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("GdkPixbuf", "2.0")
 from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, Pango  # noqa: E402
 
-VERSION = "0.6"
+VERSION = "0.2"
 CLAM_DB_DIR = "/var/lib/clamav"
 IGNORED_FAILED_UNITS = {"grub-initrd-fallback.service", "grub2-common.service"}
 CFG_DIR = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config")), "bytwx")
@@ -1068,7 +1068,7 @@ class PagesMixin1:
         hi = Gtk.Label(label="Xin chào, %s" % (self.real_name or self.user), xalign=0)
         hi.get_style_context().add_class("bx-hero-title")
         right.pack_start(hi, False, False, 0)
-        sub = Gtk.Label(label="%s · Nhân Linux %s · Đã bật %s" % (os_pretty_name(), kernel_release(), uptime_text() or "vừa xong"), xalign=0)
+        sub = Gtk.Label(label="%s · %s" % (os_pretty_name(), kernel_release()), xalign=0)
         sub.get_style_context().add_class("bx-hero-sub")
         sub.set_line_wrap(True)
         sub.set_max_width_chars(52)
@@ -1077,7 +1077,7 @@ class PagesMixin1:
         self._home_net = Gtk.Label(label="Mạng: " + ntext, xalign=0)
         self._home_net.get_style_context().add_class("bx-desc")
         right.pack_start(self._home_net, False, False, 6)
-        ul = Gtk.Label(label="Cập nhật: BytwX Update kiểm tra bản vá và cập nhật hệ thống.", xalign=0)
+        ul = Gtk.Label(label="Cập nhật máy qua BytwX Update.", xalign=0)
         ul.get_style_context().add_class("bx-desc")
         right.pack_start(ul, False, False, 0)
         btns = Gtk.Box(spacing=8)
@@ -1107,25 +1107,25 @@ class PagesMixin1:
         if service_exists("ufw") or have("ufw"):
             st = run_cmd(["ufw", "status"], timeout=6)[1]
             if "active" not in (st or "").lower():
-                self.act_row(left, "Bật tường lửa", "Tăng cường bảo vệ kết nối mạng.", "security-high-symbolic", fw_on)
+                self.act_row(left, "Bật tường lửa", "Chặn kết nối lạ từ mạng.", "security-high-symbolic", fw_on)
         ok_db, _cdesc = clamav_summary()
         if not ok_db:
             def clam(_b):
                 self.run_async("home", ["freshclam"], privileged=True, timeout=900,
                                after=lambda rc, _o: (self.toast("Đã cập nhật dữ liệu bảo vệ." if rc == 0 else "Chưa cập nhật được dữ liệu bảo vệ."), self._rebuild("home")))
-            self.act_row(left, "Cập nhật dữ liệu bảo vệ", "Tải dữ liệu chống mã độc mới nhất (cần mạng).", "security-medium-symbolic", clam)
+            self.act_row(left, "Cập nhật dữ liệu bảo vệ", "Cần mạng.", "security-medium-symbolic", clam)
         if (timeshift_count() or 0) == 0 and have("timeshift"):
             def snap(_b):
                 self.run_async("home", ["timeshift", "--create", "--comments", "BytwX - moc khoi phuc dau tien"], privileged=True, timeout=900,
                                after=lambda rc, _o: (self.toast("Đã tạo mốc khôi phục." if rc == 0 else "Chưa tạo được mốc khôi phục."), self._rebuild("home")))
-            self.act_row(left, "Tạo mốc khôi phục đầu tiên", "Lưu lại trạng thái hệ thống để khôi phục khi cần.", "document-revert-symbolic", snap)
+            self.act_row(left, "Tạo mốc khôi phục đầu tiên", "Để quay lại khi gặp lỗi.", "document-revert-symbolic", snap)
         if not service_active("zramswap") and service_exists("zramswap"):
             def zram(_b):
                 self.run_async("home", ["systemctl", "enable", "--now", "zramswap"], privileged=True,
                                after=lambda rc, _o: (self.toast("Đã bật bộ nhớ nén zram." if rc == 0 else "Không bật được zram."), self._rebuild("home")))
-            self.act_row(left, "Bật bộ nhớ nén zram", "Giúp máy ít RAM chạy mượt hơn khi mở nhiều ứng dụng.", "memory-symbolic", zram)
+            self.act_row(left, "Bật bộ nhớ nén zram", "Máy ít RAM chạy thoải mái hơn.", "memory-symbolic", zram)
         if len(left.get_children()) <= 1:
-            self.info_row(left, "Mọi thứ đã ổn định", "Không có đề xuất nào lúc này. Bạn có thể xem thêm trong Hệ thống.", "emblem-ok-symbolic")
+            self.info_row(left, "Mọi thứ đã ổn định", "Không có việc gì cần làm.", "emblem-ok-symbolic")
 
         bundles = [("creator", "Sáng tạo nội dung", "OnlyOffice, LocalSend, Mission Center, OBS, Kdenlive, Audacity.", "applications-multimedia-symbolic"),
                    ("graphics", "Đồ hoạ", "GIMP, Inkscape, Krita, Darktable.", "applications-graphics-symbolic"),
@@ -1140,7 +1140,7 @@ class PagesMixin1:
 
         for key, title, desc, icon in bundles:
             make_bundle(key, title, desc, icon)
-        self.nav_row(rightc, "apps/installed", "Ứng dụng đã cài", "Xem và mở mọi ứng dụng trên máy.", "view-app-grid-symbolic")
+        self.nav_row(rightc, "apps/installed", "Ứng dụng đã cài", "Mở nhanh ứng dụng.", "view-app-grid-symbolic")
         grid.attach(left, 0, 0, 1, 1)
         grid.attach(rightc, 1, 0, 1, 1)
         box.pack_start(grid, False, False, 0)
@@ -1180,7 +1180,7 @@ class PagesMixin1:
         tv.set_hexpand(True)
         t1 = Gtk.Label(label="Chế độ màu", xalign=0)
         t1.get_style_context().add_class("bx-title")
-        t2 = Gtk.Label(label="Đồng bộ cửa sổ, thanh tác vụ, trình đơn Bắt đầu, ứng dụng và Cài đặt.", xalign=0)
+        t2 = Gtk.Label(label="Đồng bộ toàn bộ giao diện.", xalign=0)
         t2.get_style_context().add_class("bx-desc")
         tv.pack_start(t1, False, False, 0)
         tv.pack_start(t2, False, False, 0)
@@ -1273,7 +1273,7 @@ class PagesMixin1:
         self.nav_row(box, "system/troubleshoot", "Khắc phục sự cố", "Sửa lỗi gói cài đặt, dịch vụ gặp lỗi, khởi động lại máy.", "system-run-symbolic")
         self.nav_row(box, "system/recovery", "Phục hồi", "Tạo và xem các mốc khôi phục hệ thống.", "document-revert-symbolic")
         self.nav_row(box, "system/clipboard", "Bảng tạm", "Lịch sử bảng tạm và mục đã ghim (Super + V).", "edit-paste-symbolic")
-        self.nav_row(box, "system/about", "Giới thiệu", "Thông tin phiên bản BytwX và phần cứng.", "help-about-symbolic")
+        self.nav_row(box, "system/about", "Giới thiệu", "Thông tin máy và phiên bản BytwX.", "help-about-symbolic")
         return sw
 
     def _build_display(self):
@@ -1712,7 +1712,7 @@ class PagesMixin1:
             def install_ts(_b):
                 self.run_async("system/recovery", ["apt-get", "install", "-y", "--no-install-recommends", "timeshift"], privileged=True, timeout=900,
                                after=lambda rc, _o: (self.toast("Đã cài Timeshift." if rc == 0 else "Chưa cài được Timeshift."), rc == 0 and self._rebuild("system/recovery")))
-            self.act_row(box, "Cài Timeshift", "Công cụ tạo mốc khôi phục hệ thống (cần mạng).", "system-software-install-symbolic", install_ts, page="system/recovery")
+            self.act_row(box, "Cài Timeshift", "Cần mạng.", "system-software-install-symbolic", install_ts, page="system/recovery")
         else:
             def create(_b):
                 self.run_async("system/recovery", ["timeshift", "--create", "--comments", "BytwX - truoc khi cap nhat"], privileged=True, timeout=1200,
@@ -1727,7 +1727,7 @@ class PagesMixin1:
             def ts_gui(_b):
                 if not self.launch("timeshift-gtk"):
                     self.launch("timeshift-launcher")
-            self.act_row(box, "Mở Timeshift", "Giao diện đồ hoạ để khôi phục hoặc cấu hình nơi lưu mốc.", "document-revert-symbolic", ts_gui, page="system/recovery", arrow=True)
+            self.act_row(box, "Mở Timeshift", "Khôi phục hoặc cấu hình nơi lưu mốc.", "document-revert-symbolic", ts_gui, page="system/recovery", arrow=True)
         self.info_row(box, "Khởi động nâng cao", "Khi bật máy, giữ phím Shift để vào menu khởi động và chọn mốc khôi phục hoặc nhân Linux cũ.", "system-reboot-symbolic")
         return sw
 
@@ -1758,7 +1758,7 @@ class PagesMixin1:
         self.info_row(box, "Bộ nhớ", "%d GB RAM (đang trống %s)" % (round(mem_total_gb()), human_size(_mem_available())), "memory-symbolic")
         self.info_row(box, "Ổ đĩa", "Đã dùng %s / %s" % (human_size(used), human_size(total)), "drive-harddisk-symbolic")
         self.info_row(box, "Môi trường", "Máy ảo (VirtualBox/VMware/QEMU)" if is_vm() else "Máy thật", "computer-symbolic")
-        self.info_row(box, "BytwX Settings", "Phiên bản %s" % VERSION, "preferences-system-symbolic")
+        self.info_row(box, "Phiên bản", "BytwX %s" % VERSION, "preferences-system-symbolic")
         self.info_row(box, "Giấy phép", "Phần mềm tự do mã nguồn mở — xây dựng trên Ubuntu 26.04 LTS và Linux Mint 27 XFCE.", "help-about-symbolic")
         return sw
 
@@ -1921,7 +1921,7 @@ class PagesMixin2(PagesMixin1):
 
     def _build_mouse(self):
         sw, box = self.new_page("devices/mouse", "Chuột", "", crumb="Bluetooth và thiết bị")
-        self.info_row(box, "Con trỏ", "Bộ con trỏ Bibata-Modern-Ice (giấy phép GPL-3.0), hiển thị đồng nhất trên mọi ứng dụng.", "input-mouse-symbolic")
+        self.info_row(box, "Con trỏ", "Hiển thị đồng nhất trên mọi ứng dụng.", "input-mouse-symbolic")
         cur_size = xfconf_get("xsettings", "/Gtk/CursorThemeSize", "24") or "24"
         sizes = ["24", "32", "40", "48"]
         combo = self.make_combo(sizes, cur_size if cur_size in sizes else "24", lambda txt: self._set_cursor_size(txt))
@@ -2349,7 +2349,7 @@ class PagesMixin2(PagesMixin1):
     def _build_lockscreen(self):
         sw, box = self.new_page("personal/lockscreen", "Màn hình khoá", "", crumb="Cá nhân hoá")
         self.log_area(box, "personal/lockscreen")
-        self.info_row(box, "Màn hình đăng nhập", "Dùng Slick Greeter (LightDM) với màu tối BytwX và con trỏ Bibata-Modern-Ice.", "system-lock-screen-symbolic")
+        self.info_row(box, "Màn hình đăng nhập", "Nền tối BytwX, khớp với giao diện máy tính.", "system-lock-screen-symbolic")
         self.info_row(box, "Hình nền màn hình khoá", "BytwX dùng chung ảnh nền và bảng màu Fluent ở màn hình khoá để chuyển cảnh liền mạch.", "preferences-desktop-wallpaper-symbolic")
         self.act_row(box, "Cài đặt màn hình đăng nhập", "Đổi nền, bố cục và tuỳ chọn đăng nhập (cần quyền quản trị).", "preferences-system-symbolic",
                      lambda: self.launch("lightdm-settings"), page="personal/lockscreen", arrow=True)
@@ -2416,7 +2416,7 @@ class PagesMixin2(PagesMixin1):
             opts.insert(0, cur)
         combo = self.make_combo(opts, cur, lambda txt: self._set_ui_font(txt))
         self.cust_row(box, "Phông chữ giao diện", "Áp dụng cho cửa sổ, trình đơn và hộp thoại.", "preferences-desktop-font-symbolic", combo, page="personal/fonts")
-        self.info_row(box, "Phông chữ hiện tại", "Giao diện: %s. Thanh tiêu đề cửa sổ: %s." % (cur, xfconf_get("xfwm4", "/general/title_font", "Inter Bold 10") or "mặc định"), "preferences-desktop-font-symbolic")
+        self.info_row(box, "Phông chữ hiện tại", "Giao diện: %s." % cur, "preferences-desktop-font-symbolic")
         self.act_row(box, "Hiển thị chi tiết", "Cỡ chữ, khử răng cưa và gợi ý hiển thị.", "preferences-desktop-font-symbolic",
                      lambda: self.launch("xfce4-appearance-settings"), page="personal/fonts", arrow=True)
         return sw
@@ -2558,7 +2558,7 @@ class PagesMixin3(PagesMixin2):
             self.act_row(box, "Mở Web Apps", "Tạo, sửa hoặc xoá ứng dụng web.", "web-browser-symbolic",
                          lambda: self.launch("webapp-manager"), page="apps/webapps", arrow=True)
         elif have("bytwx-webapp"):
-            self.info_row(box, "Web Apps", "Dùng bytwx-webapp để tạo lối tắt trang web.", "web-browser-symbolic")
+            self.info_row(box, "Web Apps", "Tạo lối tắt trang web thành ứng dụng.", "web-browser-symbolic")
             self.act_row(box, "Tạo ứng dụng web", "Chọn trang web và đặt tên ứng dụng.", "web-browser-symbolic",
                          lambda: self.launch("bytwx-webapp"), page="apps/webapps", arrow=True)
         else:
@@ -2677,7 +2677,7 @@ class PagesMixin3(PagesMixin2):
     def _build_login(self):
         sw, box = self.new_page("account/login", "Tùy chọn đăng nhập", "", crumb="Tài khoản")
         self.log_area(box, "account/login")
-        self.info_row(box, "Màn hình đăng nhập", "Slick Greeter (LightDM) với màu tối Fluent, hỗ trợ tiếng Việt và con trỏ Bibata-Modern-Ice.", "system-lock-screen-symbolic")
+        self.info_row(box, "Màn hình đăng nhập", "Nền tối BytwX, hỗ trợ tiếng Việt.", "system-lock-screen-symbolic")
         self.act_row(box, "Cài đặt màn hình đăng nhập", "Đổi hình nền, tự đăng nhập và giao diện hộp thoại (cần quyền quản trị).", "preferences-system-symbolic",
                      lambda: self.launch("lightdm-settings"), page="account/login", arrow=True)
         self.act_row(box, "Tự khoá màn hình khi rời máy", "Thời gian chờ và cách mở khoá.", "system-lock-screen-symbolic",
@@ -2944,7 +2944,7 @@ class PagesMixin4(PagesMixin3):
             self.act_row(box, "Ghi màn hình nhanh", "Dùng bộ ghi màn hình của BytwX (đang cài cùng gói tiện ích).", "media-record-symbolic",
                          lambda: self.toast("Chưa có bytwx-record-screen — hãy cập nhật gói bytwx-extras."), page="gaming")
         else:
-            self.info_row(box, "Ghi màn hình", "Chưa có bộ ghi màn hình. Cài bytwx-record-screen (trong gói tiện ích) hoặc dùng “Chụp màn hình” cho ảnh tĩnh.", "media-record-symbolic")
+            self.info_row(box, "Ghi màn hình", "Cần cài thêm bộ ghi trong gói tiện ích BytwX.", "media-record-symbolic")
         self.act_row(box, "Chụp ảnh màn hình", "Chụp vùng chọn, cửa sổ hoặc toàn màn hình.", "camera-photo-symbolic",
                      lambda: self.launch("xfce4-screenshooter"), page="gaming", arrow=True)
         self.info_row(box, "Steam và Proton", "Cài Steam từ Gói ứng dụng BytwX, bật “Bật Proton cho mọi trò chơi khác” trong Cài đặt Steam để chơi game Windows. Trong máy ảo, game 3D sẽ rất chậm hoặc không chạy.", "applications-games-symbolic")
@@ -3168,7 +3168,7 @@ class PagesMixin4(PagesMixin3):
             self.run_async("privacy/diagnostics", ["sh", "-c", "systemctl disable --now whoopsie apport 2>/dev/null; true"], privileged=True, timeout=60,
                            after=lambda rc, _o: (self.toast("Đã tắt gửi báo cáo lỗi tự động."), self._rebuild("privacy/diagnostics")))
         self.sw_row(box, "Gửi báo cáo lỗi tự động", "Mặc định tắt để riêng tư và nhẹ máy. Bật lên sẽ được nhắc dùng công cụ chẩn đoán cục bộ.", "utilities-system-monitor-symbolic", sending, diag_toggle, page="privacy/diagnostics")
-        self.info_row(box, "Kiểm tra máy cục bộ", "Dùng Chẩn đoán hệ thống (bytwx-doctor) để kiểm tra cấu hình, dịch vụ và gói cài đặt ngay trên máy, không gửi dữ liệu đi đâu.", "system-run-symbolic")
+        self.info_row(box, "Kiểm tra máy cục bộ", "Chẩn đoán ngay trên máy, không gửi dữ liệu đi đâu.", "system-run-symbolic")
         if have("bytwx-doctor"):
             self.act_row(box, "Mở Chẩn đoán hệ thống", "Kiểm tra máy và xem gợi ý sửa lỗi bằng tiếng Việt.", "system-run-symbolic",
                          lambda: self.launch("bytwx-doctor"), page="privacy/diagnostics", arrow=True)
@@ -3219,11 +3219,11 @@ class PagesMixin4(PagesMixin3):
         self._upd_hero.pack_start(self._upd_pause_lbl, False, False, 0)
         box.pack_start(self._upd_hero, False, False, 4)
         self._refresh_pause_label()
-        self.nav_row(box, "update/history", "Lịch sử cập nhật", "Các bản vá và gói đã cài qua BytwX Update, kèm thời gian và mã bản vá.", "document-open-recent-symbolic")
-        self.nav_row(box, "update/advanced", "Tùy chọn nâng cao", "Giờ hoạt động, không tự khởi động lại, xác minh SHA-256 và kênh cập nhật.", "applications-engineering-symbolic")
-        self.act_row(box, "Tạm dừng hoặc tiếp tục thông báo cập nhật", "Tạm ẩn nhắc cập nhật trong 7 ngày; bản vá bảo mật khẩn cấp vẫn được ghi nhận.", "notifications-disabled-symbolic",
+        self.nav_row(box, "update/history", "Lịch sử cập nhật", "Bản vá đã cài trên máy.", "document-open-recent-symbolic")
+        self.nav_row(box, "update/advanced", "Tùy chọn nâng cao", "Tự kiểm tra mỗi ngày, mốc khôi phục.", "applications-engineering-symbolic")
+        self.act_row(box, "Tạm dừng nhắc cập nhật", "Tạm ẩn trong 7 ngày.", "notifications-disabled-symbolic",
                      lambda: self._toggle_pause(), page="update")
-        self.info_row(box, "Hỗ trợ liên quan", "Gặp lỗi sau cập nhật? Mở Hệ thống › Khắc phục sự cố để sửa gói cài đặt, hoặc chạy Chẩn đoán hệ thống trong Hệ thống › Nâng cao.", "help-about-symbolic")
+        self.info_row(box, "Gặp lỗi sau cập nhật", "Mở Hệ thống › Khắc phục sự cố.", "help-about-symbolic")
         self.act_row(box, "Mở Khắc phục sự cố", "Sửa lỗi gói cài đặt và kiểm tra dịch vụ gặp lỗi.", "system-run-symbolic",
                      lambda: self.open("system/troubleshoot", push=True), page="update", arrow=True)
         return sw
@@ -3239,7 +3239,7 @@ class PagesMixin4(PagesMixin3):
         except ValueError:
             days = 0
         if days > 0:
-            self._upd_pause_lbl.set_text("Đang tạm dừng nhắc cập nhật — còn %d ngày (đến %02d/%02d/%d)." % (days, d.day, d.month, d.year))
+            self._upd_pause_lbl.set_text("Đang tạm dừng nhắc cập nhật — còn %d ngày." % days)
         else:
             self._upd_pause_lbl.set_text("")
 
@@ -3274,7 +3274,7 @@ class PagesMixin4(PagesMixin3):
             btn.set_label("Đang kiểm tra…")
         try:
             self._upd_title.set_text("Đang kiểm tra bản cập nhật…")
-            self._upd_desc.set_text("Đang đối chiếu gói cài đặt và kho ứng dụng, vui lòng chờ trong giây lát.")
+            self._upd_desc.set_text("Đang kiểm tra…")
         except Exception:  # noqa: BLE001
             pass
 
@@ -3297,10 +3297,10 @@ class PagesMixin4(PagesMixin3):
                 try:
                     if n > 0:
                         self._upd_title.set_text("Có %d bản cập nhật" % n)
-                        self._upd_desc.set_text("Lúc %s: có %d gói hệ thống hoặc bản vá BytwX mới. Nhấn “Mở BytwX Update” để xem chi tiết và cài đặt — hệ thống sẽ xác minh SHA-256 trước khi cài và không tự khởi động lại." % (stamp, n))
+                        self._upd_desc.set_text("Lúc %s — có %d bản cập nhật." % (stamp, n))
                     else:
                         self._upd_title.set_text("Bạn đã cập nhật")
-                        self._upd_desc.set_text("Lúc %s: hệ thống và các gói BytwX đang ở phiên bản mới nhất." % stamp)
+                        self._upd_desc.set_text("Lúc %s — không có bản cập nhật." % stamp)
                 except Exception:  # noqa: BLE001
                     pass
                 self._refresh_pause_label()
@@ -3314,7 +3314,7 @@ class PagesMixin4(PagesMixin3):
         sw, box = self.new_page("update/history", "Lịch sử cập nhật", "", crumb="BytwX Update")
         hist = read_update_history()
         if not hist:
-            lbl = Gtk.Label(label="Chưa có bản vá nào được cài qua BytwX Update. Khi bạn cài bản vá (ví dụ BX01001–BX01015 của dòng v0.1), chúng sẽ xuất hiện tại đây kèm thời gian và tên gói.", xalign=0)
+            lbl = Gtk.Label(label="Chưa có bản vá nào được cài qua BytwX Update. Bản vá bạn cài sẽ hiện tại đây.", xalign=0)
             lbl.get_style_context().add_class("bx-desc")
             lbl.set_line_wrap(True)
             lbl.set_max_width_chars(96)
@@ -3347,7 +3347,7 @@ class PagesMixin4(PagesMixin3):
         self.sw_row(box, "Tự kiểm tra cập nhật mỗi ngày", "Chỉ kiểm tra và nhắc nhẹ bằng thông báo, không tự ý cài hay khởi động lại máy.", "x-office-calendar-symbolic", auto_on, auto_toggle, page="update/advanced")
         self.sw_row(box, "Tự khởi động lại sau khi cập nhật", "BytwX không bao giờ tự khởi động lại máy — bạn luôn quyết định thời điểm khởi động lại.", "system-reboot-symbolic", False,
                     lambda st: self.toast("BytwX không tự khởi động lại máy để bạn không mất việc đang làm."), page="update/advanced")
-        self.info_row(box, "Xác minh SHA-256 trước khi cài", "Luôn bật. Mỗi gói trong bản vá được đối chiếu mã băm SHA-256 với danh sách chính thức trước khi cài; sai lệch sẽ dừng ngay và không cài gì.", "security-high-symbolic")
+        self.info_row(box, "Kiểm tra gói trước khi cài", "Luôn bật — gói sai sẽ không được cài.", "security-high-symbolic")
         self.info_row(box, "Giờ hoạt động", "Việc kiểm tra và cài đặt chạy theo giờ bạn chủ động. Nếu muốn giới hạn khung giờ, hãy tạm dừng nhắc cập nhật hoặc chỉ cài khi đang rảnh.", "preferences-system-time-symbolic")
         snapf = os.path.join(CFG_DIR, "update-autosnap")
 
@@ -3362,9 +3362,9 @@ class PagesMixin4(PagesMixin3):
                 self.toast("Đã bật tạo mốc khôi phục trước khi cập nhật." if st else "Đã tắt tạo mốc khôi phục tự động.")
             except OSError:
                 self.toast("Không lưu được thiết lập.")
-        self.sw_row(box, "Tạo mốc khôi phục trước khi cập nhật", "Khuyến nghị bật nếu bạn đã cài Timeshift — giúp quay lại trạng thái cũ nếu bản vá gây lỗi.", "document-revert-symbolic", os.path.exists(snapf), snap_toggle, page="update/advanced")
+        self.sw_row(box, "Tạo mốc khôi phục trước khi cập nhật", "Quay lại được nếu bản vá gây lỗi.", "document-revert-symbolic", os.path.exists(snapf), snap_toggle, page="update/advanced")
         self.info_row(box, "Kênh cập nhật", "Ổn định (khuyến nghị) — chỉ nhận bản vá đã kiểm thử trên máy thật và máy ảo.", "emblem-ok-symbolic")
-        self.info_row(box, "Dòng phát hành", "BytwX 0.2 · gói BytwX 0.1 (các bản vá BX01001–BX01015). Bản vá được lưu trong Lịch sử cập nhật sau khi cài.", "software-update-available-symbolic")
+        self.info_row(box, "Phiên bản", "BytwX 0.2", "software-update-available-symbolic")
         return sw
 
 
@@ -3381,7 +3381,7 @@ def main():
         print("BytwX Settings %s" % VERSION)
         return 0
     if "--help" in args or "-h" in args:
-        print("BytwX Settings %s\n  bytwx-center            mở Cài đặt (Super + I)\n  bytwx-center --version  xem phiên bản" % VERSION)
+        print("BytwX %s\n  bytwx-center            mở Cài đặt (Super + I)\n  bytwx-center --version  xem phiên bản" % VERSION)
         return 0
     try:
         app = BxSettings()

@@ -1,3 +1,10 @@
+bytwx-update (1.3+bytwx3) bytwx; urgency=medium
+
+  * Bang ban va sap theo (dong, ngay, STT); doc du ma cu BX010xx da luu tren may
+  * Viet lai chu hien thi, dong nhat ten goi BytwX
+
+ -- Bytw <duonghoangkkirru138dz@gmail.com>  Thu, 24 Dec 2026 10:00:00 +0700
+
 bytwx-update (1.3+bytwx2) bytwx; urgency=medium
 
   * Va bao mat: ten release ghi vao file tag qua shlex.quote; ten tep tai ve qua os.path.basename
