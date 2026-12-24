@@ -401,21 +401,40 @@ def trackpad_present():
 # =====================================================================
 #  Giao diện chính
 # =====================================================================
+# Icon sidebar: dùng icon MÀU có sẵn trong bộ icon hệ thống (Win11 / Fluent — xem
+# BytwX-OS README phần bản quyền). Mỗi mục là chuỗi ứng viên: icon màu trước, icon
+# -symbolic cùng nghĩa ở cuối làm dự phòng khi máy không cài bộ icon màu.
+# Tên ứng viên đã kiểm chứng tồn tại trong Win11-icon-theme (src/apps, places,
+# preferences, categories, devices, status).
 NAV = [
-    ("home", "Trang chủ", "go-home-symbolic", "c-blue"),
-    ("system", "Hệ thống", "computer-symbolic", "c-blue"),
-    ("devices", "Bluetooth và thiết bị", "bluetooth-symbolic", "c-cyan"),
-    ("network", "Mạng và internet", "network-wireless-symbolic", "c-blue"),
-    ("personal", "Cá nhân hoá", "applications-graphics-symbolic", "c-purple"),
-    ("apps", "Ứng dụng", "application-x-executable-symbolic", "c-orange"),
-    ("account", "Tài khoản", "system-users-symbolic", "c-green"),
-    ("time", "Thời gian và ngôn ngữ", "preferences-system-time-symbolic", "c-teal"),
-    ("gaming", "Chơi trò chơi", "input-gaming-symbolic", "c-pink"),
-    ("a11y", "Trợ năng", "preferences-desktop-accessibility-symbolic", "c-indigo"),
-    ("privacy", "Quyền riêng tư và bảo mật", "security-high-symbolic", "c-green"),
-    ("update", "BytwX Update", "software-update-available-symbolic", "c-gold"),
+    ("home", "Trang chủ", ("go-home", "go-home-symbolic"), "c-blue"),
+    ("system", "Hệ thống", ("computer", "preferences-system", "computer-symbolic"), "c-blue"),
+    ("devices", "Bluetooth và thiết bị", ("bluetooth", "bluetooth-symbolic"), "c-cyan"),
+    ("network", "Mạng và internet", ("network-wireless", "network-wireless-symbolic"), "c-blue"),
+    ("personal", "Cá nhân hoá", ("preferences-desktop-theme", "preferences-desktop-wallpaper", "applications-graphics-symbolic"), "c-purple"),
+    ("apps", "Ứng dụng", ("view-app-grid", "applications-other", "view-grid", "application-x-executable-symbolic"), "c-orange"),
+    ("account", "Tài khoản", ("user-info", "avatar-default", "system-users", "system-users-symbolic"), "c-green"),
+    ("time", "Thời gian và ngôn ngữ", ("preferences-system-time", "preferences-system-time-symbolic"), "c-teal"),
+    ("gaming", "Chơi trò chơi", ("input-gaming", "input-gaming-symbolic"), "c-pink"),
+    ("a11y", "Trợ năng", ("preferences-desktop-accessibility", "preferences-desktop-accessibility-symbolic"), "c-indigo"),
+    ("privacy", "Quyền riêng tư và bảo mật", ("security-high", "security-high-symbolic"), "c-green"),
+    ("update", "BytwX Update", ("system-software-update", "software-update-available-symbolic"), "c-gold"),
 ]
 NAV_LABELS = {k: lbl for k, lbl, _i, _c in NAV}
+
+
+def pick_icon(cands):
+    """Chọn tên icon đầu tiên có thật trong bộ icon hiện có; luôn trả về 1 tên."""
+    if isinstance(cands, str):
+        return cands
+    try:
+        theme = Gtk.IconTheme.get_default()
+        for name in cands:
+            if name and theme.has_icon(name):
+                return name
+    except Exception:
+        pass
+    return cands[0] if cands else ""
 
 
 def make_avatar(name, big=False):
@@ -576,7 +595,7 @@ class _CoreMixin:
             btn.get_style_context().add_class("bx-nav")
             btn.set_relief(Gtk.ReliefStyle.NONE)
             hb = Gtk.Box(spacing=12)
-            img = Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.LARGE_TOOLBAR)
+            img = Gtk.Image.new_from_icon_name(pick_icon(icon), Gtk.IconSize.LARGE_TOOLBAR)
             img.get_style_context().add_class(color)
             hb.pack_start(img, False, False, 0)
             lbl = Gtk.Label(label=label, xalign=0)

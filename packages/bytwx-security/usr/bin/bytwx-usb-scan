@@ -15,7 +15,10 @@ log()  { echo "$(date '+%F %T') $*" >> "$LOG" 2>/dev/null || true; }
 notify() {
   command -v notify-send >/dev/null 2>&1 || return 0
   local uid bus
-  for uid in $(ls /run/user 2>/dev/null); do
+  # Duyệt glob thay vì ls output (shellcheck SC2045) — /run/user chỉ chứa thư mục số uid
+  for uid_dir in /run/user/*; do
+    [ -d "$uid_dir" ] || continue
+    uid="${uid_dir##*/}"
     bus="/run/user/$uid/bus"
     [ -S "$bus" ] || continue
     if runuser -u "#$uid" -- env DBUS_SESSION_BUS_ADDRESS="unix:path=$bus" \

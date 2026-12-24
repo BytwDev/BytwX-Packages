@@ -1,3 +1,10 @@
+bytwx-extras (1.0.1+bytwx6) bytwx; urgency=medium
+
+  * bytwx-focus.desktop: doi Icon=appointment-soon (khong co trong bo Win11)
+    sang Icon=appointment-new (da kiem chung ton tai trong Win11-icon-theme)
+
+ -- Bytw <duonghoangkkirru138dz@gmail.com>  Thu, 25 Dec 2026 10:00:00 +0700
+
 bytwx-extras (1.0.1+bytwx5) bytwx; urgency=medium
 
   * bytwx-exe-helper: rut gon loi dan danh muc ung dung

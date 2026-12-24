@@ -14,3 +14,7 @@ debian/.debhelper/
 
 # File tạm
 *.log
+
+# File tạm compile Python (dọn khi build/test)
+__pycache__/
+*.pyc

@@ -1,3 +1,10 @@
+bytwx-security (0.6.1+bytwx4) bytwx; urgency=medium
+
+  * bytwx-usb-scan: duyet /run/user bang glob thay vi ls output
+    (shellcheck SC2045 — CI do, dong bo tu BytwX-Tools)
+
+ -- Bytw <duonghoangkkirru138dz@gmail.com>  Thu, 25 Dec 2026 10:00:00 +0700
+
 bytwx-security (0.6.1+bytwx3) bytwx; urgency=medium
 
   * bytwx-usb-scan: nhan %i tu udev, doi mount that (vong 0.1s toi da 15s), chi quet
