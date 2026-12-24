@@ -97,12 +97,19 @@ def installed_version(pkg):
 
 
 def read_pause():
-    """Trả về (đang_tạm_ẩn: bool, chuỗi_mô_tả)."""
+    """Trả về (đang_tạm_ẩn: bool, chuỗi_mô_tả). Đọc được cả epoch và ISO-date (bản cũ)."""
+    raw = ""
     try:
         with open(PAUSE_FILE, encoding="utf-8") as fh:
-            until = float(fh.read().strip())
+            raw = fh.read().strip()
+        until = float(raw)
     except (OSError, ValueError):
-        return False, ""
+        until = None
+    if until is None and raw:
+        try:
+            until = datetime.datetime.fromisoformat(raw).timestamp()
+        except ValueError:
+            return False, ""
     if until > time.time():
         dt = datetime.datetime.fromtimestamp(until)
         left = max(1, int((until - time.time()) // 86400) + (1 if (until - time.time()) % 86400 else 0))
@@ -113,7 +120,8 @@ def read_pause():
 def set_pause(days=7):
     os.makedirs(STATE_DIR, exist_ok=True)
     with open(PAUSE_FILE, "w", encoding="utf-8") as fh:
-        fh.write(str(time.time() + days * 86400))
+        # Định dạng chuẩn: số giây epoch (int). bytwx-center ghi/đọc cùng định dạng này.
+        fh.write(str(int(time.time() + days * 86400)))
     return read_pause()
 
 
@@ -153,7 +161,7 @@ def flatpak_updates():
 def fetch_github_release(timeout=25):
     """Trả về dict {tag, assets: [{name,url,size}], manifest(optional)} hoặc raise."""
     req = urllib.request.Request(RELEASES_API, headers={
-        "User-Agent": "BytwX-Update/1.2", "Accept": "application/vnd.github+json"})
+        "User-Agent": "BytwX-Update", "Accept": "application/vnd.github+json"})
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         data = json.load(resp)
     if not isinstance(data, dict) or "assets" not in data:
@@ -163,11 +171,12 @@ def fetch_github_release(timeout=25):
                "size": int(a.get("size") or 0)} for a in data.get("assets", [])]
     info = {"tag": tag, "assets": assets, "deb": [a for a in assets if a["name"].endswith(".deb")],
             "sums": next((a for a in assets if a["name"] == "SHA256SUMS"), None),
+            "sig": next((a for a in assets if a["name"] == "SHA256SUMS.sig"), None),
             "manifest": None}
     man = next((a for a in assets if a["name"] == "update-manifest.json"), None)
     if man:
         try:
-            mreq = urllib.request.Request(man["url"], headers={"User-Agent": "BytwX-Update/1.3"})
+            mreq = urllib.request.Request(man["url"], headers={"User-Agent": "BytwX-Update"})
             with urllib.request.urlopen(mreq, timeout=timeout) as resp:
                 info["manifest"] = json.load(resp)
         except Exception:  # noqa: BLE001 — manifest chỉ là tùy chọn
@@ -175,8 +184,20 @@ def fetch_github_release(timeout=25):
     return info
 
 
+def fix_sort_key(fid):
+    """Khóa sắp xếp mã bản vá: mã mới BX01.YYYYMMDD.NN theo (dòng, ngày, STT);
+    mã cũ BX010xx của lịch sử vẫn đọc được, xếp trước; mã rác xếp cuối, không raise."""
+    m = re.fullmatch(r"BX(\d{2})\.(\d{8})\.(\d{2})", str(fid))
+    if m:
+        return (m.group(1), m.group(2), int(m.group(3)), 0)
+    m2 = re.fullmatch(r"BX(\d{2})(\d{3})", str(fid))
+    if m2:
+        return (m2.group(1), "00000000", int(m2.group(2)), 1)
+    return ("99", "99999999", 99, 2)
+
+
 def compare_versions(local, remote):
-    """So sánh thô kiểu dpkg nếu có thể; trả về True nếu remote khác local."""
+    """True nếu remote MỚI HƠN local. Không so sánh được => False (không đoán, không cài)."""
     if not local and remote:
         return True
     if not remote:
@@ -188,9 +209,9 @@ def compare_versions(local, remote):
         return True
     rc_gt, _ = run_cmd(["dpkg", "--compare-versions", remote, "lt", local], timeout=5)
     if rc_gt == 0:
-        return False
-    # Không so sánh được (định dạng khác) => coi là có bản mới để người dùng chủ động cài lại
-    return local != remote
+        return False   # remote cũ hơn hoặc bằng — chặn downgrade
+    # Không so sánh được (định dạng lạ) => bỏ qua gói này, không cài mù
+    return False
 
 
 def _deb_version(name, pkg):
@@ -280,7 +301,7 @@ def download_verified(info, dest, progress=None):
     if not info.get("deb"):
         return False, "Release không có gói .deb nào.", []
     os.makedirs(dest, exist_ok=True)
-    hdr = {"User-Agent": "BytwX-Update/1.3"}
+    hdr = {"User-Agent": "BytwX-Update"}
 
     def fetch(url, path):
         req = urllib.request.Request(url, headers=hdr)
@@ -293,6 +314,19 @@ def download_verified(info, dest, progress=None):
 
     sums_path = os.path.join(dest, "SHA256SUMS")
     fetch(info["sums"]["url"], sums_path)
+    pub_path = "/etc/bytwx/bytwx-minisign.pub"
+    if not os.path.isfile(pub_path):
+        pub_path = "/usr/share/bytwx-update/bytwx-minisign.pub"
+    if info.get("sig") and os.path.isfile(pub_path) and shutil.which("minisign"):
+        sig_path = os.path.join(dest, "SHA256SUMS.sig")
+        fetch(info["sig"]["url"], sig_path)
+        rc_sig, out_sig = run_cmd(["minisign", "-Vm", sums_path, "-p", pub_path, "-s", sig_path], timeout=30)
+        if rc_sig != 0:
+            return False, f"Chữ ký minisign KHÔNG hợp lệ cho SHA256SUMS: {out_sig[:120]} — từ chối cài.", []
+    elif info.get("sig") and not shutil.which("minisign"):
+        return False, "Release có chữ ký SHA256SUMS.sig nhưng máy chưa cài minisign — từ chối cài (cài gói minisign rồi thử lại).", []
+    elif info.get("sig") and not os.path.isfile(pub_path):
+        return False, "Release có chữ ký nhưng máy chưa có public key (/etc/bytwx/bytwx-minisign.pub) — từ chối cài.", []
     sums = {}
     with open(sums_path, encoding="utf-8", errors="replace") as fh:
         for line in fh:
@@ -765,7 +799,7 @@ def launch_gui():
             n_fp, desc_fp = self.counts["flatpak"]
             total = (1 if has_b else 0) + (n_apt or 0) + (n_fp or 0)
             if total == 0:
-                self.lbl_title.set_text("Mọi thứ đã mới nhất ✓")
+                self.lbl_title.set_text("Mọi thứ đã mới nhất")
                 self.lbl_status.set_text(f"BytwX: {desc_b} · APT: {desc_apt} · Flatpak: {desc_fp}")
             else:
                 self.lbl_title.set_text(f"Có {total} cập nhật đang chờ")
@@ -787,18 +821,6 @@ def launch_gui():
             self._lock(False)
             self._refresh_header()
 
-        @staticmethod
-        def _fix_key(fid):
-            # Mã mới: BX01.20261224.NN — sắp theo (dòng, ngày, số thứ tự).
-            # Mã cũ BX010xx (lịch sử đã lưu trên máy) vẫn đọc được, xếp sau cùng.
-            m = re.fullmatch(r"BX(\d{2})\.(\d{8})\.(\d{2})", str(fid))
-            if m:
-                return (m.group(1), m.group(2), int(m.group(2)[4:6]), int(m.group(3)), 0)
-            m2 = re.fullmatch(r"BX(\d{2})(\d{3})", str(fid))
-            if m2:
-                return (m2.group(1), "00000000", 0, int(m2.group(2)), 1)
-            return ("99", "99999999", 99, 99, 2)
-
         def _fill_fixes(self, manifest):
             """Đổ bảng bản vá từ manifest.fixes (nếu release có update-manifest.json)."""
             self.fixes_store.clear()
@@ -807,7 +829,7 @@ def launch_gui():
                 return
             fixes = manifest.get("fixes") if isinstance(manifest.get("fixes"), list) else []
             fixes = sorted((f for f in fixes if isinstance(f, dict)),
-                           key=lambda fx: self._fix_key(fx.get("id")))
+                           key=lambda fx: fix_sort_key(fx.get("id")))
             line = str(manifest.get("line") or manifest.get("tag") or "")
             shown = 0
             for fx in fixes:
@@ -943,7 +965,7 @@ def launch_gui():
             self._ui(self.log, f"=== Cài Timeshift (mã {rc}) ===\n{out[-800:]}\n")
             if rc == 0:
                 self._ui(self.lbl_status.set_text,
-                         "Đã cài Timeshift ✓ — nhấn Kiểm tra rồi Cập nhật, mốc khôi phục sẽ được tạo trước.")
+                         "Đã cài Timeshift — nhấn Kiểm tra rồi Cập nhật, mốc khôi phục sẽ được tạo trước.")
             else:
                 self._ui(self.lbl_status.set_text, "Cài Timeshift chưa thành công — xem Nhật ký.")
             self._ui(self.set_progress, 1.0, "Xong")
@@ -1016,7 +1038,7 @@ def launch_gui():
                         log("Cài .deb bằng apt-get (giữ nguyên apt-mark hold cho gói BytwX)…\n")
                         # apt-get install file .deb sẽ tự kéo dependency còn thiếu; --allow-change-held-packages
                         # cho phép nâng cấp gói đang hold, sau đó hold lại ngay.
-                        quoted = " ".join("'" + p.replace("'", "'\\''") + "'" for p in debs)
+                        quoted = " ".join(shlex.quote(p) for p in debs)
                         hold_list = " ".join(HOLD_PKGS)
                         script = (
                             "set -e; export DEBIAN_FRONTEND=noninteractive; "
@@ -1030,7 +1052,7 @@ def launch_gui():
                         rc_inst = root_script(script, progress=progress, log=log, timeout=2400, phase=(lo, hi))
                         if rc_inst == 0:
                             record_history(info)
-                            log("  ✓ Đã lưu bản vá vào Lịch sử cập nhật (BytwX Settings › BytwX Update).\n")
+                            log("  Đã lưu bản vá vào Lịch sử cập nhật (Cài đặt › BytwX Update).\n")
                         return rc_inst
                     finally:
                         shutil.rmtree(tmp, ignore_errors=True)
@@ -1095,10 +1117,10 @@ def launch_gui():
             if rc == 0:
                 if kernel_updated and shutil.which("bytwx-restore"):
                     self.lbl_status.set_text(
-                        "✓ Cập nhật xong — có KERNEL mới: khởi động lại. Nếu sau đó máy lỗi, "
+                        "Cập nhật xong — có KERNEL mới: khởi động lại. Nếu sau đó máy lỗi, "
                         "mở BytwX Restore để quay về mốc cũ (hoặc Timeshift từ Live USB).")
                 else:
-                    self.lbl_status.set_text("✓ Cập nhật xong. Nếu có kernel/driver mới, banner khởi động lại sẽ hiện ở trên.")
+                    self.lbl_status.set_text("Cập nhật xong. Nếu có kernel/driver mới, banner khởi động lại sẽ hiện ở trên.")
             else:
                 self.lbl_status.set_text(f"Hoàn tất với một số lỗi (mã {rc}) — xem Nhật ký. Các nhóm khác vẫn đã chạy.")
             self.set_progress(1.0, "Hoàn tất" if rc == 0 else "Có lỗi — xem nhật ký")

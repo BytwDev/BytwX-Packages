@@ -8,7 +8,7 @@
 #             Quyền riêng tư và bảo mật · BytwX Update.
 #   Trang con có breadcrumb (vd "Hệ thống › Màn hình") + nút ←.
 #   Hàng cài đặt: nền phẳng, icon nét mảnh đơn sắc + tiêu đề + mô tả 1 dòng + ›.
-#   Không có AI, không đổ raw output terminal ra giao diện (mọi thông báo đều bằng tiếng Việt
+#   Mọi thông báo đều bằng tiếng Việt tự nhiên; log kỹ thuật nằm trong 'Xem chi tiết kỹ thuật' (dòng kế)
 #   tự nhiên); log kỹ thuật chỉ hiện khi người dùng bấm "Xem chi tiết kỹ thuật".
 #   Quyền root chỉ đi qua pkexec. Chạy: bytwx-center (Super + I)
 
@@ -341,11 +341,19 @@ def read_update_history():
 
 
 def pause_until():
+    """Trả về mốc hết tạm ẩn dạng epoch (giây), hoặc "". Đọc được cả ISO-date (bản cũ)."""
     try:
         with open(PAUSE_FILE, encoding="utf-8") as fh:
-            return fh.readline().strip()
+            raw = fh.readline().strip()
     except OSError:
         return ""
+    try:
+        return str(int(float(raw)))
+    except ValueError:
+        try:
+            return str(int(datetime.datetime.fromisoformat(raw).timestamp()))
+        except ValueError:
+            return ""
 
 
 def uptime_text():
@@ -3077,7 +3085,7 @@ class PagesMixin4(PagesMixin3):
         cam_blocked = bool(cams) and all((os.stat(c).st_mode & 0o077) == 0 for c in cams if os.path.exists(c))
         self.sw_row(box, "Camera", "Chặn hoặc mở lại camera cho tất cả ứng dụng." if cams else "Không có camera trên máy này.", "camera-web-symbolic", cam_blocked, cam_toggle, page="privacy")
         mic_muted = self._is_muted("source")
-        self.sw_row(box, "Micrô", "Tắt micrô mặc định để không ứng dụng nào nghe lén.", "audio-input-microphone-symbolic", mic_muted,
+        self.sw_row(box, "Micrô", "Tắt nhanh micrô cho mọi ứng dụng.", "audio-input-microphone-symbolic", mic_muted,
                     lambda st: self._pactl(["set-source-mute", "@DEFAULT_SOURCE@", "1" if st else "0"], "Đã tắt micrô." if st else "Đã mở lại micrô."), page="privacy")
 
         self.sec(box, "Bảo mật")
@@ -3124,7 +3132,7 @@ class PagesMixin4(PagesMixin3):
 
     def _build_privacy_search(self):
         sw, box = self.new_page("privacy/search", "Tìm kiếm riêng tư", "", crumb="Quyền riêng tư và bảo mật")
-        self.info_row(box, "Tìm kiếm ngay trên máy", "BytwX Spotlight tìm ứng dụng, tệp và phép tính hoàn toàn cục bộ — không gửi từ khoá lên máy chủ nào, không có AI.", "system-search-symbolic")
+        self.info_row(box, "Tìm kiếm ngay trên máy", "BytwX Spotlight chỉ tra dữ liệu trên máy.", "system-search-symbolic")
         if have("bytwx-spotlight"):
             self.act_row(box, "Mở BytwX Spotlight", "Tìm kiếm nhanh bằng bàn phím.", "system-search-symbolic",
                          lambda: self.launch("bytwx-spotlight"), page="privacy/search", arrow=True)
@@ -3233,11 +3241,7 @@ class PagesMixin4(PagesMixin3):
         if not until:
             self._upd_pause_lbl.set_text("")
             return
-        try:
-            d = datetime.date.fromisoformat(until[:10])
-            days = (d - datetime.date.today()).days
-        except ValueError:
-            days = 0
+        days = (datetime.datetime.fromtimestamp(float(until)).date() - datetime.date.today()).days
         if days > 0:
             self._upd_pause_lbl.set_text("Đang tạm dừng nhắc cập nhật — còn %d ngày." % days)
         else:
@@ -3246,21 +3250,21 @@ class PagesMixin4(PagesMixin3):
     def _toggle_pause(self):
         until = self._pause_text()
         try:
-            d = datetime.date.fromisoformat((until or "")[:10])
+            active = until and float(until) > datetime.datetime.now().timestamp()
         except ValueError:
-            d = datetime.date.today() - datetime.timedelta(days=1)
+            active = False
         os.makedirs(UPDATE_STATE_DIR, exist_ok=True)
-        if d >= datetime.date.today():
+        if active:
             try:
                 os.remove(PAUSE_FILE)
             except OSError:
                 pass
             self.toast("Đã tiếp tục nhận thông báo cập nhật.")
         else:
-            nd = datetime.date.today() + datetime.timedelta(days=7)
+            nd = datetime.datetime.now() + datetime.timedelta(days=7)
             try:
                 with open(PAUSE_FILE, "w", encoding="utf-8") as fh:
-                    fh.write(nd.isoformat() + "\n")
+                    fh.write(str(int(nd.timestamp())))
             except OSError:
                 self.toast("Không lưu được thời gian tạm dừng.")
                 return

@@ -28,7 +28,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Lấy mã nguồn
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
       - name: Cài công cụ kiểm tra
         run: |
@@ -95,12 +95,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Lấy mã nguồn (đủ lịch sử cho gitleaks)
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         with:
           fetch-depth: 0
 
       - name: Gitleaks — quét secret/token/key rò rỉ (CHẶN build)
-        uses: gitleaks/gitleaks-action@v2
+        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7  # v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -120,13 +120,13 @@ jobs:
       packages: ${{ steps.set.outputs.packages }}
     steps:
       - name: Lấy mã nguồn (đủ lịch sử để git diff)
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         with:
           fetch-depth: 0
 
       - name: Lấy BytwX-Tools để đối chiếu mã nguồn
         # BytwX-Tools là repo public; chỉ đọc, không cần token đặc biệt
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         with:
           repository: BytwDev/BytwX-Tools
           path: .tools-src
@@ -185,7 +185,7 @@ jobs:
         package: ${{ fromJSON(needs.detect.outputs.packages) }}
     steps:
       - name: Lấy mã nguồn
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
       - name: Cài công cụ build Debian
         run: |
@@ -209,7 +209,7 @@ jobs:
           mv ../*.deb "$GITHUB_WORKSPACE/out/"
 
       - name: Lưu .deb làm Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         with:
           name: ${{ matrix.package }}-deb
           path: out/*.deb
@@ -221,7 +221,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Lấy mã nguồn (để đọc releases/<tag>.md + lịch sử commit)
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         with:
           fetch-depth: 0
 
@@ -235,7 +235,7 @@ jobs:
           cat release-notes.md
 
       - name: Tải .deb từ Artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
         with:
           merge-multiple: true
           path: out
@@ -248,6 +248,21 @@ jobs:
           sha256sum *.deb | LC_ALL=C sort -k2 > SHA256SUMS
           cat SHA256SUMS
 
+      - name: Ký SHA256SUMS bằng minisign (khi đã cấu hình key)
+        env:
+          MINISIGN_SECRETS: ${{ secrets.MINISIGN_SECRETS }}
+        run: |
+          if [ ! -s scripts/bytwx-minisign.pub ]; then
+            echo "::notice::Chưa có scripts/bytwx-minisign.pub — bỏ qua bước ký (kênh cập nhật vẫn xác minh SHA256). Xem scripts/gen-minisign-key.sh."
+            exit 0
+          fi
+          [ -n "$MINISIGN_SECRETS" ] || { echo "::notice::Chưa có secret MINISIGN_SECRETS — bỏ qua bước ký."; exit 0; }
+          sudo apt-get install -y --no-install-recommends minisign >/dev/null
+          printf '%s\n' "$MINISIGN_SECRETS" > "$RUNNER_TEMP/bytwx-minisign.key"
+          chmod 600 "$RUNNER_TEMP/bytwx-minisign.key"
+          minisign -Sm out/SHA256SUMS -p scripts/bytwx-minisign.pub -s "$RUNNER_TEMP/bytwx-minisign.key"
+          rm -f "$RUNNER_TEMP/bytwx-minisign.key"
+
       - name: Tạo update-manifest.json (dòng cập nhật lớn v0.1 — bản sửa lỗi BX0100x)
         # Nếu có releases/<tag>.fixes.json: sinh manifest từ .deb vừa build + SHA256SUMS.
         # Sai lệch (thiếu gói, thiếu checksum, trùng mã) => THOÁT 1, dừng Release.
@@ -256,8 +271,10 @@ jobs:
           TAG="${{ github.ref_name }}"
           FIXES="releases/${TAG}.fixes.json"
           if [ -f "$FIXES" ]; then
+            TOOLS_SHA="$(git ls-remote https://github.com/BytwDev/BytwX-Tools.git HEAD | cut -f1)"
             python3 scripts/gen-update-manifest.py --tag "$TAG" --out out \
-              --fixes "$FIXES" --dest out/update-manifest.json
+              --fixes "$FIXES" --dest out/update-manifest.json \
+              --tools-sha "$TOOLS_SHA"
             cat out/update-manifest.json
           else
             echo "::notice::Không có $FIXES — Release này không kèm update-manifest.json."
@@ -270,6 +287,7 @@ jobs:
         run: |
           TAG="${{ github.ref_name }}"
           ASSETS=(out/*.deb out/SHA256SUMS)
+          [ -f out/SHA256SUMS.sig ] && ASSETS+=(out/SHA256SUMS.sig)
           [ -f out/update-manifest.json ] && ASSETS+=(out/update-manifest.json)
           if gh release view "$TAG" >/dev/null 2>&1; then
             # Xoá asset cũ không còn trong bản build này (đổi version gói khi đẩy lại tag)

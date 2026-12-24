@@ -30,10 +30,17 @@ CI tự phát hiện gói có thay đổi → `dpkg-buildpackage -us -uc --no-si
 
 ## Dòng phát hành `v0.1`
 
-- Một GitHub Release duy nhất, đẩy lại tag `v0.1` khi bổ sung bản vá.
+- Release dòng `v0.1` được cập nhật bằng **tag mới tăng dần** (`v0.1.1`, `v0.1.2`…) —
+  tag đã phát hành là **bất biến**, không đẩy lại, để kênh cập nhật tái lập được và
+  chống được downgrade.
 - Bản vá đánh mã **`BX01.YYYYMMDD.NN`** (dòng phát hành · ngày · số thứ tự), liệt kê trong `releases/v0.1.fixes.json`.
 - Job `release` sinh `update-manifest.json` từ `.deb` + `SHA256SUMS` + `fixes.json`; sai lệch (thiếu gói, thiếu checksum, mã trùng/sai dạng) là CI dừng.
-- `bytwx-update` đọc manifest để so từng gói với bản đang cài và hiển thị bảng bản vá.
+- `bytwx-update` đọc manifest để so từng gói với bản đang cài, hiển thị bảng bản vá,
+  **chặn downgrade** (không so sánh được phiên bản là bỏ qua, không cài mù) và ghi
+  SHA của `BytwX-Tools` vào manifest (trường `tools`).
+- Nếu repo có `scripts/bytwx-minisign.pub` + secret `MINISIGN_SECRETS`, Release kèm
+  **`SHA256SUMS.sig`** ký minisign — `bytwx-update` xác minh chữ ký trước khi cài.
+  Sinh cặp key: `bash scripts/gen-minisign-key.sh` (chạy một lần trên Linux/WSL).
 - Thiếu `releases/<tag>.md` thì CI dừng — không phát hành Release rỗng.
 
 ## Lưu ý

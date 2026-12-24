@@ -50,6 +50,7 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--fixes", required=True)
     ap.add_argument("--dest", required=True)
+    ap.add_argument("--tools-sha", default="", help="commit SHA của BytwX-Tools đã đồng bộ (provenance)")
     args = ap.parse_args()
 
     out = args.out
@@ -157,6 +158,7 @@ def main():
         "tag": args.tag,
         "version": str(fx_doc.get("version") or args.tag.lstrip("v")).strip(),
         "generated_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "tools": {"repo": "BytwDev/BytwX-Tools", "sha": args.tools_sha},
         "packages": sorted(all_packages, key=lambda e: e["name"]),
         "fixes": fixes,
     }

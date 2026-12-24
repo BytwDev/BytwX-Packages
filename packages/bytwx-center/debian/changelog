@@ -1,3 +1,11 @@
+bytwx-center (0.6+bytwx4) bytwx; urgency=medium
+
+  * Sua loi that: tam an nhac cap nhat va bytwx-update dung cung dinh dang epoch
+    (truoc do 2 tool ghi 2 dinh dang khac nhau vao cung file — tam an tu Settings khong hieu luc)
+  * Goi tu: bo lo hua "khong ung dung nao nghe len"; cam ket chat che hon
+
+ -- Bytw <duonghoangkkirru138dz@gmail.com>  Thu, 24 Dec 2026 10:00:00 +0700
+
 bytwx-center (0.6+bytwx3) bytwx; urgency=medium
 
   * Viet lai chu hien thi: bo cau dai dong, bo ngoac don ky thuat khoi giao dien

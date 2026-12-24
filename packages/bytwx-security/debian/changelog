@@ -1,3 +1,11 @@
+bytwx-security (0.6.1+bytwx3) bytwx; urgency=medium
+
+  * bytwx-usb-scan: nhan %i tu udev, doi mount that (vong 0.1s toi da 15s), chi quet
+    dung thiet bi vua cam thay vi moi USB dang mount; thong bao qua bus cua user
+    (service root khong co bus rieng); clamscan chay nice 19; service them Nice/IOSchedulingClass
+
+ -- Bytw <duonghoangkkirru138dz@gmail.com>  Thu, 24 Dec 2026 10:00:00 +0700
+
 bytwx-security (0.6.1+bytwx2) bytwx; urgency=medium
 
   * Cap nhat file .desktop: ten tieng Viet, icon Fluent rieng

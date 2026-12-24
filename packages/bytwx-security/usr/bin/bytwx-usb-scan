@@ -1,37 +1,78 @@
 #!/usr/bin/env bash
-# language: bash · file: BytwX-Tools/security/tools/bytwx-usb-scan
-# Quét thiết bị USB vừa cắm — được udev/systemd gọi (bytwx-usb-scan@.service).
-# Cách dùng: bytwx-usb-scan [điểm-mount]...  — thiếu tham số thì tự dò /media/*.
-# Không bao giờ làm treo hệ thống: clamscan thiếu thì thoát 0, mọi lỗi chỉ vào log.
+# Quét thiết bị USB vừa cắm — udev gọi bytwx-usb-scan@<tên-thiết-bị>.service.
+#   bytwx-usb-scan <tên-thiết-bị>...   (vd sdb1) — đợi mount rồi quét đúng thiết bị đó
+#   bytwx-usb-scan                     (không tham số) — quét phân vùng đang mount dưới /media
+# Thiết bị không mount (ổ trống/phân vùng lạ/đã tắt automount) được ghi log và bỏ qua, thoát 0.
 
 set -u
 
 LOG=/var/log/bytwx-usb-scan.log
+WAIT_MAX=15   # giây đợi mount
 
 log()  { echo "$(date '+%F %T') $*" >> "$LOG" 2>/dev/null || true; }
-notify() { command -v notify-send >/dev/null 2>&1 && notify-send "BytwX Security" "$1" || true; }
+
+# Service chạy ở root nên không có bus phiên — gửi thông báo qua bus của user đang đăng nhập.
+notify() {
+  command -v notify-send >/dev/null 2>&1 || return 0
+  local uid bus
+  for uid in $(ls /run/user 2>/dev/null); do
+    bus="/run/user/$uid/bus"
+    [ -S "$bus" ] || continue
+    if runuser -u "#$uid" -- env DBUS_SESSION_BUS_ADDRESS="unix:path=$bus" \
+         notify-send -a "BytwX Security" "$1" >/dev/null 2>&1; then
+      return 0
+    fi
+  done
+  return 0
+}
+
+mount_of_dev() {
+  findmnt -rn -S "/dev/$1" -o TARGET 2>/dev/null | head -n 1
+}
 
 command -v clamscan >/dev/null 2>&1 || { log "clamscan chưa cài — bỏ qua"; exit 0; }
 
-MOUNTS=("$@")
-if [ ${#MOUNTS[@]} -eq 0 ]; then
-  shopt -s nullglob
-  MOUNTS=(/media/*/*)
-  shopt -u nullglob
+MOUNTS=()
+for arg in "$@"; do
+  if [ "${arg#/}" != "$arg" ]; then
+    # Tham số cũ là điểm mount — dùng thẳng
+    [ -d "$arg" ] && MOUNTS+=("$arg")
+    continue
+  fi
+  dev="${arg#/dev/}"
+  i=0; m=""
+  while [ "$i" -lt $((WAIT_MAX * 10)) ]; do
+    m="$(mount_of_dev "$dev")"
+    [ -n "$m" ] && break
+    sleep 0.1
+    i=$((i + 1))
+  done
+  if [ -n "$m" ]; then
+    log "/dev/$dev đã mount tại $m (đợi $((i / 10))s)"
+    MOUNTS+=("$m")
+  else
+    log "/dev/$dev không mount sau ${WAIT_MAX}s — ổ trống/phân vùng lạ/đã tắt automount, bỏ qua"
+  fi
+done
+
+if [ ${#MOUNTS[@]} -eq 0 ] && [ $# -eq 0 ]; then
+  # Không có tham số: chỉ quét phân vùng ĐANG mount dưới /media (đọc từ bảng mount)
+  while IFS= read -r m; do MOUNTS+=("$m"); done < <(findmnt -rn -o TARGET 2>/dev/null | grep '^/media/' || true)
 fi
+
+[ ${#MOUNTS[@]} -gt 0 ] || { log "Không có phân vùng USB nào để quét"; exit 0; }
 
 for m in "${MOUNTS[@]}"; do
   [ -d "$m" ] || continue
   log "Bắt đầu quét: $m"
   notify "Đang quét USB: $m"
-  # -i: chỉ in file đáng ngờ; giới hạn kích thước: bỏ qua ISO/phim/ổ ảo khổng lồ
-  OUT=$(clamscan -r -i --max-filesize=200M --max-scansize=800M "$m" 2>/dev/null || true)
+  OUT=$(nice -n 19 clamscan -r -i --max-filesize=200M --max-scansize=800M "$m" 2>/dev/null || true)
   INFECTED="$(printf '%s\n' "$OUT" | grep -c 'FOUND' || true)"
   INFECTED="${INFECTED:-0}"
   if [ "$INFECTED" -gt 0 ]; then
     printf '%s\n' "$OUT" | grep 'FOUND' >> "$LOG" 2>/dev/null || true
     log "PHÁT HIỆN $INFECTED file đáng ngờ trong $m"
-    notify "⚠ CẢNH BÁO: $INFECTED file đáng ngờ trong $m (chi tiết: $LOG)"
+    notify "CẢNH BÁO: $INFECTED file đáng ngờ trong $m — chi tiết: $LOG"
   else
     log "Sạch: $m"
     notify "USB an toàn: $m"
