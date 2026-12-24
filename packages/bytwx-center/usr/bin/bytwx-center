@@ -1856,6 +1856,16 @@ class PagesMixin2(PagesMixin1):
             def open_cups(_b):
                 run_cmd(["xdg-open", "http://localhost:631"], timeout=6)
             self.act_row(box, "Trang quản trị máy in", "Xem hàng đợi in và cấu hình nâng cao trên máy.", "network-server-symbolic", open_cups, page="devices/printer", arrow=True)
+
+        def toggle_svc(unit, ok_msg, off_msg):
+            def go(st):
+                self.run_async("devices/printer", ["systemctl", "enable" if st else "disable", "--now", unit], privileged=True,
+                               after=lambda rc, _o: (self.toast(ok_msg if st else off_msg) if rc == 0 else "Không đổi được dịch vụ.", self._rebuild("devices/printer")))
+            return go
+        self.sw_row(box, "Tìm thiết bị trong mạng (Avahi)", "Bật để tự phát hiện máy in Wi-Fi và thiết bị mạng trong nhà. Tắt để tiết kiệm RAM.", "network-wired-symbolic",
+                    service_active("avahi-daemon"), toggle_svc("avahi-daemon", "Đã bật tìm thiết bị trong mạng.", "Đã tắt tìm thiết bị trong mạng."), page="devices/printer")
+        self.sw_row(box, "Tự dò máy in Wi-Fi (cups-browsed)", "Tự thêm máy in không dây mà hệ thống tìm thấy trong mạng nội bộ. Tắt để tiết kiệm RAM.", "printer-symbolic",
+                    service_active("cups-browsed"), toggle_svc("cups-browsed", "Đã bật tự dò máy in mạng.", "Đã tắt tự dò máy in mạng."), page="devices/printer")
         return sw
 
     def _build_mobile(self):
@@ -1883,9 +1893,11 @@ class PagesMixin2(PagesMixin1):
                 self.act_row(box, "Cài Flatpak trước", "Cần Flatpak để cài LocalSend.", "system-software-install-symbolic", install_fp, page="devices/mobile")
 
         def allow_port(_b):
-            self.run_async("devices/mobile", ["ufw", "allow", "53317/tcp"], privileged=True,
-                           after=lambda rc, _o: self.run_async("devices/mobile", ["ufw", "allow", "53317/udp"], privileged=True,
-                                                               after=lambda rc2, _o2: self.toast("Đã mở cổng 53317 cho LocalSend." if rc == 0 and rc2 == 0 else "Chưa mở được cổng — kiểm tra tường phản trong Mạng và internet.")))
+            rule = ("for net in 192.168.0.0/16 10.0.0.0/8 172.16.0.0/12; do "
+                    "ufw allow from $net to any port 53317 proto tcp; "
+                    "ufw allow from $net to any port 53317 proto udp; done")
+            self.run_async("devices/mobile", ["sh", "-c", rule], privileged=True, timeout=60,
+                           after=lambda rc, _o: self.toast("Đã mở cổng 53317 cho LocalSend trong mạng nội bộ (LAN)." if rc == 0 else "Chưa mở được cổng — kiểm tra tường lửa trong Mạng và internet."))
         self.act_row(box, "Mở cổng tường lửa cho LocalSend", "Cho phép điện thoại trong cùng Wi-Fi tìm thấy máy (cổng 53317 TCP/UDP).", "security-high-symbolic", allow_port, page="devices/mobile")
         self.info_row(box, "Mẹo kết nối", "Cài LocalSend trên điện thoại (CH Play / App Store), để hai thiết bị cùng một mạng Wi-Fi rồi mở ứng dụng ở cả hai bên.", "help-about-symbolic")
         return sw
@@ -2119,7 +2131,7 @@ class PagesMixin2(PagesMixin1):
                                after=lambda rc2, _o: (self.toast("Đã bật tường lửa." if (rc2 == 0 and st) else ("Đã tắt tường lửa." if rc2 == 0 else "Không đổi được tường lửa.")), self._rebuild("network/firewall")))
             self.sw_row(box, "Tường lửa", "Chặn các kết nối đến không mong muốn từ mạng.", "security-high-symbolic", active, fw_toggle, page="network/firewall")
             def allow_ls(_b):
-                self.run_async("network/firewall", ["sh", "-c", "ufw allow 53317/tcp && ufw allow 53317/udp"], privileged=True, timeout=30,
+                self.run_async("network/firewall", ["sh", "-c", "for net in 192.168.0.0/16 10.0.0.0/8 172.16.0.0/12; do ufw allow from $net to any port 53317 proto tcp; ufw allow from $net to any port 53317 proto udp; done"], privileged=True, timeout=60,
                                after=lambda rc2, _o: self.toast("Đã mở cổng cho LocalSend." if rc2 == 0 else "Chưa mở được cổng — xem chi tiết kỹ thuật."))
             self.act_row(box, "Cho phép LocalSend (cổng 53317)", "Mở cổng TCP/UDP để gửi tệp với điện thoại trong mạng nội bộ.", "phone-symbolic", allow_ls, page="network/firewall")
             self.act_row(box, "Xem trạng thái tường lửa", "Hiện chi tiết các cổng đang mở ở phần kỹ thuật bên dưới.", "view-list-symbolic",
@@ -2398,8 +2410,8 @@ class PagesMixin2(PagesMixin1):
 
     def _build_fonts(self):
         sw, box = self.new_page("personal/fonts", "Phông chữ", "", crumb="Cá nhân hoá")
-        cur = xfconf_get("xsettings", "/Gtk/FontName", "Inter 10") or "Inter 10"
-        opts = ["Inter 10", "Inter 11", "Noto Sans 10", "Ubuntu 10", "DejaVu Sans 10", "Liberation Sans 10"]
+        cur = xfconf_get("xsettings", "/Gtk/FontName", "Be Vietnam Pro 10") or "Be Vietnam Pro 10"
+        opts = ["Be Vietnam Pro 10", "Be Vietnam Pro 11", "Noto Sans 10", "Ubuntu 10", "DejaVu Sans 10", "Liberation Sans 10"]
         if cur not in opts:
             opts.insert(0, cur)
         combo = self.make_combo(opts, cur, lambda txt: self._set_ui_font(txt))
@@ -3302,7 +3314,7 @@ class PagesMixin4(PagesMixin3):
         sw, box = self.new_page("update/history", "Lịch sử cập nhật", "", crumb="BytwX Update")
         hist = read_update_history()
         if not hist:
-            lbl = Gtk.Label(label="Chưa có bản vá nào được cài qua BytwX Update. Khi bạn cài bản vá (ví dụ BX01001–BX01006 của dòng v0.1), chúng sẽ xuất hiện tại đây kèm thời gian và tên gói.", xalign=0)
+            lbl = Gtk.Label(label="Chưa có bản vá nào được cài qua BytwX Update. Khi bạn cài bản vá (ví dụ BX01001–BX01015 của dòng v0.1), chúng sẽ xuất hiện tại đây kèm thời gian và tên gói.", xalign=0)
             lbl.get_style_context().add_class("bx-desc")
             lbl.set_line_wrap(True)
             lbl.set_max_width_chars(96)
@@ -3352,7 +3364,7 @@ class PagesMixin4(PagesMixin3):
                 self.toast("Không lưu được thiết lập.")
         self.sw_row(box, "Tạo mốc khôi phục trước khi cập nhật", "Khuyến nghị bật nếu bạn đã cài Timeshift — giúp quay lại trạng thái cũ nếu bản vá gây lỗi.", "document-revert-symbolic", os.path.exists(snapf), snap_toggle, page="update/advanced")
         self.info_row(box, "Kênh cập nhật", "Ổn định (khuyến nghị) — chỉ nhận bản vá đã kiểm thử trên máy thật và máy ảo.", "emblem-ok-symbolic")
-        self.info_row(box, "Dòng phát hành", "BytwX 0.2 · gói BytwX 0.1 (các bản vá BX0100x). Bản vá được lưu trong Lịch sử cập nhật sau khi cài.", "software-update-available-symbolic")
+        self.info_row(box, "Dòng phát hành", "BytwX 0.2 · gói BytwX 0.1 (các bản vá BX01001–BX01015). Bản vá được lưu trong Lịch sử cập nhật sau khi cài.", "software-update-available-symbolic")
         return sw
 
 

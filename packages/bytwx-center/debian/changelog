@@ -1,3 +1,13 @@
+bytwx-center (0.6+bytwx2) bytwx; urgency=medium
+
+  * Phont chu he thong Be Vietnam Pro (Cai dat > Ca nhan hoa > Phong chu), Terminal giu JetBrains Mono
+  * Trang May in va may quet: gan bat/tat dich vu tim thiet bi trong mang (avahi-daemon) va
+    tu do may in Wi-Fi (cups-browsed)
+  * Cong LocalSend (53317) chi mo trong mang noi bo LAN (192.168.0.0/16, 10.0.0.0/8, 172.16.0.0/12)
+  * Dong nhat chuoi phien ban (Lich su cap nhat: BX01001-BX01015)
+
+ -- Bytw <duonghoangkkirru138dz@gmail.com>  Thu, 24 Dec 2026 10:00:00 +0700
+
 bytwx-center (0.6+bytwx1) bytwx; urgency=medium
 
   * BytwX Settings 0.6: viet lai theo kieu Windows 11 voi 12 muc sidebar icon mau (khong dong hop):

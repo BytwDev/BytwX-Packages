@@ -1,3 +1,12 @@
+bytwx-extras (1.0.1+bytwx4) bytwx; urgency=medium
+
+  * bytwx-snap: xep dung ban lam viec hien tai (wmctrl -d), dong/Esc/focus-out thoat Gtk.main() sach se
+  * bytwx-widgets: huy timer khi dong, thanh pho thoi tiet cau hinh duoc (mac dinh Ha Noi), doc sysfs bang with open
+  * bytwx-exe-helper: khong xdg-open nguoc tep .exe khi chua cai OnlyOffice (tranh lap vo han);
+    dung dung cu phap bottles-cli run -b <bottle> -e <exe>; don CSS .ex-warn du
+
+ -- Bytw <duonghoangkkirru138dz@gmail.com>  Thu, 24 Dec 2026 10:00:00 +0700
+
 bytwx-extras (1.0.1+bytwx3) bytwx; urgency=medium
 
   * Them bytwx-snap (Super+Z): hop chon bo cuc cua so Hai cot (50/50), Ba cot (33/33/33), Chinh + phu (60/40)

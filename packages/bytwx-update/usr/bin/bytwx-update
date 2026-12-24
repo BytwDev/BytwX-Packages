@@ -24,6 +24,7 @@ import datetime
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -315,7 +316,7 @@ def download_verified(info, dest, progress=None):
             return False, f"update-manifest.json và SHA256SUMS lệch nhau cho {name} — từ chối cài.", []
         if progress:
             progress(0.15 + 0.45 * i / total, f"Đang tải {name}…")
-        path = os.path.join(dest, name)
+        path = os.path.join(dest, os.path.basename(name))
         fetch(asset["url"], path)
         rc, out = run_cmd(["sha256sum", path], timeout=60)
         actual = out.split()[0].lower() if rc == 0 and out else ""
@@ -1007,10 +1008,11 @@ def launch_gui():
                         hold_list = " ".join(HOLD_PKGS)
                         script = (
                             "set -e; export DEBIAN_FRONTEND=noninteractive; "
+                            f"cd {shlex.quote(tmp)} && sha256sum -c SHA256SUMS --quiet; "
                             f"apt-get install -y --allow-change-held-packages {quoted}; "
                             f"for p in {hold_list}; do dpkg -s \"$p\" >/dev/null 2>&1 && apt-mark hold \"$p\" >/dev/null; done; "
                             "mkdir -p /var/lib/bytwx-update; "
-                            f"printf '%s\\n' '{tag}' > {TAG_FILE}; "
+                            f"printf '%s\\n' {shlex.quote(tag)} > {TAG_FILE}; "
                             "apt-get -f install -y >/dev/null 2>&1 || true"
                         )
                         rc_inst = root_script(script, progress=progress, log=log, timeout=2400, phase=(lo, hi))

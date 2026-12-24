@@ -23,7 +23,6 @@ window { background-color: #202020; color: #f3f3f3; }
 .ex-title { font-size: 16pt; font-weight: 700; color: #f3f3f3; }
 .ex-sub { color: #a6a6a6; font-size: 9.5pt; }
 .ex-file { background-color: #2b2b2b; border: 1px solid rgba(255,255,255,0.07); border-radius: 8px; padding: 9px 12px; color: #f3f3f3; }
-.ex-warn { background-color: rgba(255,123,114,0.12); border: 1px solid rgba(255,123,114,0.40); border-radius: 8px; padding: 10px 12px; color: #ffb4ad; }
 .ex-item { background-color: #2b2b2b; border: 1px solid rgba(255,255,255,0.065); border-radius: 8px; padding: 10px 12px; }
 .ex-item:hover { background-color: #343434; border-color: #60cdff; }
 .ex-name { font-weight: 600; color: #f3f3f3; font-size: 10.5pt; }
@@ -42,12 +41,19 @@ button.suggested-action label { color: #062433; }
 .ex-light button { background-color: #fbfbfb; color: #1a1a1a; border-color: rgba(0,0,0,0.08); }
 .ex-light button.suggested-action { background-color: #0067c0; color: #ffffff; border-color: #0067c0; }
 .ex-light button.suggested-action label { color: #ffffff; }
-.ex-light .ex-warn { background-color: rgba(196,43,28,0.08); border-color: rgba(196,43,28,0.35); color: #8a1c12; }
 """
 
 
 def have(prog):
     return bool(shutil.which(prog))
+
+
+def run_out(args, timeout=10):
+    try:
+        p = subprocess.run(args, capture_output=True, text=True, timeout=timeout, errors="replace")
+        return p.returncode, ((p.stdout or "") + (p.stderr or "")).strip()
+    except Exception:  # noqa: BLE001
+        return 1, ""
 
 
 def flatpak_has(ident):
@@ -164,13 +170,14 @@ class ExeHelper(Gtk.Window):
 
         # 1. Văn phòng
         def onlyoffice(_b=None):
+            doc_ext = self.path.lower().endswith((".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx")) if self.path else False
             if have("onlyoffice-desktopeditors"):
                 args = ["onlyoffice-desktopeditors"] + ([self.path] if self.path and os.path.exists(self.path) else [])
                 launch(args, "Đang mở OnlyOffice…")
+            elif doc_ext and have("libreoffice"):
+                launch(["libreoffice", self.path], "Chưa cài OnlyOffice — đã mở tài liệu bằng LibreOffice.")
             else:
-                if self.path and os.path.exists(self.path):
-                    open_url(self.path)
-                self.set_note("Chưa cài OnlyOffice trên máy. Hãy cài trong Ứng dụng › Gói ứng dụng BytwX (Sáng tạo nội dung) hoặc mở bằng Office Web / LibreOffice (đã có sẵn cho tài liệu).")
+                self.set_note("Chưa cài OnlyOffice trên máy. Hãy cài trong Ứng dụng › Gói ứng dụng BytwX (Sáng tạo nội dung) hoặc mở bằng Office Web (trình duyệt).")
         add_item("Miễn phí", "OnlyOffice — tương thích Word, Excel, PowerPoint", "Mở đúng bố cục tài liệu Office, lưu lại .docx/.xlsx/.pptx dễ dàng.", onlyoffice, suggest=office)
         libre = "libreoffice"
         if have(libre):
@@ -192,12 +199,26 @@ class ExeHelper(Gtk.Window):
         # 3. Bottles
         def bottles(_b=None):
             if flatpak_has("com.usebottles.bottles"):
-                launch(["flatpak", "run", "com.usebottles.bottles"], "Đang mở Bottles — tạo bình chứa (bottle) rồi chọn chạy tệp .exe trong đó.")
+                prefix = ["flatpak", "run", "--command=bottles-cli", "com.usebottles.bottles"]
             elif have("bottles-cli"):
-                launch(["bottles-cli", "launch", self.path] if self.path else ["bottles-cli", "list"])
+                prefix = ["bottles-cli"]
             else:
                 open_url("https://usebottles.com/")
                 self.set_note("Chưa cài Bottles. Bottles giúp chạy phần mềm Windows nhỏ qua Wine. Hãy cài Bottles từ Flatpak (Flathub) hoặc trong Ứng dụng › Gói ứng dụng BytwX.")
+                return
+            if not self.path or not os.path.exists(self.path):
+                launch([*prefix, "run", "-b", "Default"], "Đang mở Bottles — chọn (hoặc tạo) bình chứa rồi thêm tệp .exe vào.")
+                return
+            bottle = "Default"
+            rc, out = run_out([*prefix, "list"])
+            if rc == 0 and out:
+                for line in out.splitlines():
+                    t = line.strip().lstrip("-• ").strip()
+                    if t:
+                        bottle = t.split()[0]
+                        break
+            launch([*prefix, "run", "-b", bottle, "-e", self.path],
+                   "Đang chạy tệp .exe trong bình Bottles “%s”…" % bottle)
         add_item("Wine", "Bottles — chạy ứng dụng Windows nhỏ", "Phù hợp với tiện ích, phần mềm văn phòng cũ, công cụ nhỏ. Không phải .exe nào cũng chạy được.", bottles)
 
         # 4. Steam

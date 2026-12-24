@@ -9,6 +9,7 @@ import datetime
 import json
 import os
 import threading
+import urllib.parse
 import urllib.request
 
 import gi
@@ -99,16 +100,31 @@ def battery_info():
         base = "/sys/class/power_supply"
         for name in sorted(os.listdir(base)):
             if name.startswith("BAT"):
-                cap = int(open(os.path.join(base, name, "capacity")).read().strip())
-                st = open(os.path.join(base, name, "status")).read().strip()
+                with open(os.path.join(base, name, "capacity"), encoding="utf-8") as fh:
+                    cap = int(fh.read().strip())
+                with open(os.path.join(base, name, "status"), encoding="utf-8") as fh:
+                    st = fh.read().strip()
                 return cap, {"Charging": "đang sạc", "Discharging": "đang dùng pin", "Full": "đã đầy"}.get(st, st)
     except Exception:  # noqa: BLE001
         pass
     return None
 
 
-def fetch_weather():
-    url = "https://wttr.in/Ho%20Chi%20Minh?format=j1&lang=vi"
+def weather_city():
+    """Thành phố thời tiết — mặc định Hà Nội. Đổi bằng file ~/.config/bytwx/widgets-city."""
+    cfg = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config")), "bytwx", "widgets-city")
+    try:
+        with open(cfg, encoding="utf-8") as fh:
+            name = fh.readline().strip()
+            if name:
+                return name
+    except OSError:
+        pass
+    return "Hanoi"
+
+
+def fetch_weather(city="Hanoi"):
+    url = "https://wttr.in/%s?format=j1&lang=vi" % urllib.parse.quote(city)
     req = urllib.request.Request(url, headers={"User-Agent": "BytwX-Widgets/1.0"})
     with urllib.request.urlopen(req, timeout=6) as resp:
         data = json.loads(resp.read().decode("utf-8", "replace"))
@@ -150,14 +166,15 @@ class Widgets(Gtk.Window):
         head.pack_start(hl, True, True, 0)
         close = Gtk.Button(label="✕")
         close.set_relief(Gtk.ReliefStyle.NONE)
-        close.connect("clicked", lambda *_a: self.destroy())
+        close.connect("clicked", self._quit)
         head.pack_end(close, False, False, 0)
         outer.pack_start(head, False, False, 0)
 
         # --- Thời tiết ---
         self.wcard = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         self.wcard.get_style_context().add_class("wg-card")
-        wt = Gtk.Label(label="Thời tiết · TP. Hồ Chí Minh", xalign=0)
+        self._city = weather_city()
+        wt = Gtk.Label(label="Thời tiết · %s" % self._city.replace("_", " ").replace("+", " "), xalign=0)
         wt.get_style_context().add_class("wg-sub")
         self.wlbl = Gtk.Label(label="Đang tải thời tiết…", xalign=0)
         self.wlbl.get_style_context().add_class("wg-big")
@@ -214,18 +231,29 @@ class Widgets(Gtk.Window):
         outer.pack_start(foot, False, False, 0)
         self.add(outer)
         self.update_stats()
-        self.connect("key-press-event", lambda _w, e: (self.destroy(), True)[1] if e.keyval == Gdk.KEY_Escape else False)
-        self.connect("focus-out-event", lambda *_a: (self.destroy(), False)[1])
+        self.connect("key-press-event", lambda _w, e: self._quit() if e.keyval == Gdk.KEY_Escape else False)
+        self.connect("focus-out-event", self._quit)
         GLib.timeout_add_seconds(4, self._tick)
+        self._timer_id = GLib.timeout_add_seconds(4, self._tick)
         threading.Thread(target=self._weather_worker, daemon=True).start()
 
     def _tick(self):
         self.update_stats()
         return True
 
+    def _quit(self, *_a):
+        try:
+            if getattr(self, "_timer_id", None):
+                GLib.source_remove(self._timer_id)
+        except Exception:  # noqa: BLE001
+            pass
+        self._timer_id = None
+        Gtk.main_quit()
+        return False
+
     def _weather_worker(self):
         try:
-            w = fetch_weather()
+            w = fetch_weather(self._city)
             GLib.idle_add(self._weather_done, w, None)
         except Exception as exc:  # noqa: BLE001
             GLib.idle_add(self._weather_done, None, exc)

@@ -1,3 +1,10 @@
+bytwx-update (1.3+bytwx2) bytwx; urgency=medium
+
+  * Va bao mat: ten release ghi vao file tag qua shlex.quote; ten tep tai ve qua os.path.basename
+  * Xac minh lai SHA-256 (sha256sum -c SHA256SUMS) ben trong phien pkexec NGAY TRUOC khi apt-get install
+
+ -- Bytw <duonghoangkkirru138dz@gmail.com>  Thu, 24 Dec 2026 10:00:00 +0700
+
 bytwx-update (1.3+bytwx1) bytwx; urgency=medium
 
   * Xac minh cheo SHA-256 giua update-manifest.json (packages[].sha256) va SHA256SUMS truoc khi cai;

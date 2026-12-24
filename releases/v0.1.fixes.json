@@ -117,6 +117,46 @@
       "packages": [
         "bytwx-extras"
       ]
+    },
+    {
+      "id": "BX01012",
+      "title": "Font giao dien Be Vietnam Pro + Xft DPI 96 + fontconfig hintslight/rgb (Terminal giu JetBrains Mono)",
+      "product": "Giao dien BytwX",
+      "classification": "Thay doi",
+      "date": "2026-12-24",
+      "packages": [
+        "bytwx-center"
+      ]
+    },
+    {
+      "id": "BX01013",
+      "title": "Va bao mat bytwx-update: shlex.quote TAG_FILE, basename tep tai ve, xac minh lai SHA-256 trong pkexec truoc khi cai",
+      "product": "BytwX Update",
+      "classification": "Bao mat",
+      "date": "2026-12-24",
+      "packages": [
+        "bytwx-update"
+      ]
+    },
+    {
+      "id": "BX01014",
+      "title": "Sua bytwx-snap (ban lam viec hien tai, thoat sach se), bytwx-widgets (timer, Ha Noi, with open), bytwx-exe-helper (khong mo nguoc .exe, bottles-cli run)",
+      "product": "Tien ich BytwX",
+      "classification": "Loi",
+      "date": "2026-12-24",
+      "packages": [
+        "bytwx-extras"
+      ]
+    },
+    {
+      "id": "BX01015",
+      "title": "Gan bat/tat tim may in Wi-Fi (avahi-daemon, cups-browsed) trong Cai dat > May in va may quet; cong LocalSend 53317 chi trong LAN",
+      "product": "BytwX Settings",
+      "classification": "Tinh nang",
+      "date": "2026-12-24",
+      "packages": [
+        "bytwx-center"
+      ]
     }
   ]
 }
