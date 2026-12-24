@@ -7,7 +7,7 @@
 # Đầu vào:
 #   out/*.deb        — các gói vừa build (đã tải từ Artifact về out/)
 #   out/SHA256SUMS   — sha256sum của đúng các .deb đó (sinh ngay trước bước này)
-#   releases/<tag>.fixes.json — danh sách bản sửa lỗi BX0100x (viết tay, chỉ ghi id/title/classification/date/packages)
+#   releases/<tag>.fixes.json — danh sách bản vá, mã dạng BX01.YYYYMMDD.NN (viết tay, chỉ ghi id/title/classification/date/packages)
 # Đầu ra:
 #   update-manifest.json gồm:
 #     schema, line, tag, version, generated_at
@@ -102,12 +102,19 @@ def main():
         print(f"[manifest][LỖI] {args.fixes} thiếu mảng fixes[]", file=sys.stderr)
         return 1
 
+    def fix_key(fid):
+        m = re.fullmatch(r"BX(\d{2})\.(\d{8})\.(\d{2})", fid)
+        if m:
+            return (m.group(1), m.group(2), int(m.group(3)))
+        return ("99", "99999999", 99)
+
+    raw_fixes = sorted(raw_fixes, key=lambda fx: fix_key(str(fx.get("id") or "")))
     seen = set()
     fixes = []
     for fx in raw_fixes:
         fid = str(fx.get("id") or "").strip()
-        if not re.fullmatch(r"BX\d{5}", fid):
-            print(f"[manifest][LỖI] Mã bản sửa lỗi không hợp lệ (cần BX + 5 số, vd BX01001): {fid!r}",
+        if not re.fullmatch(r"BX\d{2}\.\d{8}\.\d{2}", fid):
+            print(f"[manifest][LỖI] Mã bản vá không hợp lệ (dạng BX01.YYYYMMDD.NN, vd BX01.20261224.01): {fid!r}",
                   file=sys.stderr)
             return 1
         if fid in seen:

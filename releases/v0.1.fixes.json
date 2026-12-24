@@ -1,10 +1,10 @@
 {
   "line": "v0.1",
   "version": "0.1",
-  "note": "Danh sách bản sửa lỗi của dòng phát hành lớn v0.1 (BytwX Packages). CI đọc file này khi đẩy tag v0.1 để sinh update-manifest.json cùng Release; mỗi lần bổ sung bản sửa lỗi mới thì thêm mục BX0100x tiếp theo rồi đẩy lại tag v0.1.",
+  "note": "Danh sách bản vá của dòng phát hành lớn v0.1 (BytwX Packages). CI đọc file này khi đẩy tag v0.1 để sinh update-manifest.json kèm Release; mỗi lần thêm bản vá mới thì thêm mục theo mã BX01.YYYYMMDD.NN rồi đẩy lại tag v0.1.",
   "fixes": [
     {
-      "id": "BX01001",
+      "id": "BX01.20261224.01",
       "title": "BytwX Settings 0.5: sidebar + ô tìm kiếm + 8 trang thẻ cài đặt kiểu Windows 11 (Trang chủ, Hệ thống, Cá nhân hóa, Ứng dụng, Dọn dẹp & Ổ cứng, Cập nhật, An toàn & Khôi phục, Mạng & Tiện ích)",
       "product": "BytwX Settings",
       "classification": "Giao diện",
@@ -14,8 +14,8 @@
       ]
     },
     {
-      "id": "BX01002",
-      "title": "BytwX Update 1.2: bảng bản sửa lỗi BX0100x kiểu Microsoft Update Catalog, nhật ký cập nhật & lịch sử APT thu gọn mặc định, kiểm tra phiên bản từng gói theo update-manifest.json",
+      "id": "BX01.20261224.02",
+      "title": "BytwX Update 1.2: bảng bản vá kiểu Microsoft Update Catalog, nhật ký cập nhật & lịch sử thu gọn",
       "product": "BytwX Update",
       "classification": "Cập nhật",
       "date": "2026-12-24",
@@ -24,7 +24,7 @@
       ]
     },
     {
-      "id": "BX01003",
+      "id": "BX01.20261224.03",
       "title": "Biểu tượng & tên tiếng Việt cho toàn bộ ứng dụng BytwX: icon Fluent riêng, 9 tiện ích con ẩn khỏi menu, hiện nhanh OCR / Quyền riêng tư / Phím tắt / QR Wi-Fi",
       "product": "Ứng dụng BytwX",
       "classification": "Giao diện",
@@ -43,7 +43,7 @@
       ]
     },
     {
-      "id": "BX01004",
+      "id": "BX01.20261224.04",
       "title": "Thông báo dễ hiểu thay cho log kỹ thuật: dữ liệu ClamAV chưa tải, SMART trên máy ảo, ẩn dịch vụ grub-* báo lỗi trên Live USB; nhật ký chỉ mở khi cần",
       "product": "BytwX Settings",
       "classification": "Lỗi",
@@ -53,7 +53,7 @@
       ]
     },
     {
-      "id": "BX01005",
+      "id": "BX01.20261224.05",
       "title": "Sửa khay & launcher: dùng file .desktop thật thay tên cũ, không còn ô trống trên taskbar, giữ nguyên biểu tượng khi đổi bố cục",
       "product": "BytwX Desktop",
       "classification": "Lỗi",
@@ -61,7 +61,7 @@
       "packages": []
     },
     {
-      "id": "BX01006",
+      "id": "BX01.20261224.06",
       "title": "Sửa khởi động & hiển thị: ưu tiên theme Plymouth BytwX với logo trắng trên nền tối, con trỏ chuột thống nhất, bảng màu Fluent Dark cho toàn hệ thống",
       "product": "BytwX OS",
       "classification": "Lỗi",
@@ -69,7 +69,7 @@
       "packages": []
     },
     {
-      "id": "BX01007",
+      "id": "BX01.20261224.07",
       "title": "BytwX Settings 0.6: 12 muc kieu Windows 11, thanh tren co nha Cai dat + Tim cai dat, trang con breadcrumb, giao dien Sang/Toi Fluent dong bo, avatar tai khoan",
       "product": "BytwX Settings",
       "classification": "Giao dien",
@@ -79,7 +79,7 @@
       ]
     },
     {
-      "id": "BX01008",
+      "id": "BX01.20261224.08",
       "title": "BytwX Update 1.3: xac minh cheo SHA-256 giua update-manifest.json va SHA256SUMS, luu lich su ban va da cai (Lich su cap nhat), tam dung nhac 7 ngay, khong bao gio tu khoi dong lai",
       "product": "BytwX Update",
       "classification": "Cap nhat",
@@ -89,7 +89,7 @@
       ]
     },
     {
-      "id": "BX01009",
+      "id": "BX01.20261224.09",
       "title": "bytwx-snap (Super+Z): chon bo cuc cua so Hai cot 50/50, Ba cot 33/33/33, Chinh + phu 60/40; bytwx-widgets: bang Thoi tiet, Lich, RAM/SSD/Pin khong chay nen",
       "product": "Tien ich BytwX",
       "classification": "Tinh nang",
@@ -99,7 +99,7 @@
       ]
     },
     {
-      "id": "BX01010",
+      "id": "BX01.20261224.10",
       "title": "Tro ly tep Windows bytwx-exe-helper: Office -> OnlyOffice/Office Web, Photoshop -> Photopea/GIMP, ung dung nho -> Bottles, Steam -> Proton/GameMode",
       "product": "Tien ich BytwX",
       "classification": "Tinh nang",
@@ -109,7 +109,7 @@
       ]
     },
     {
-      "id": "BX01011",
+      "id": "BX01.20261224.11",
       "title": "bytwx-record-screen: ghi man hinh bang ffmpeg x11grab vao ~/Videos/BytwX-Recordings, khong can daemon; 9 tien ich con an khoi menu Bat dau",
       "product": "Tien ich BytwX",
       "classification": "Tinh nang",
@@ -119,7 +119,7 @@
       ]
     },
     {
-      "id": "BX01012",
+      "id": "BX01.20261224.12",
       "title": "Font giao dien Be Vietnam Pro + Xft DPI 96 + fontconfig hintslight/rgb (Terminal giu JetBrains Mono)",
       "product": "Giao dien BytwX",
       "classification": "Thay doi",
@@ -129,7 +129,7 @@
       ]
     },
     {
-      "id": "BX01013",
+      "id": "BX01.20261224.13",
       "title": "Va bao mat bytwx-update: shlex.quote TAG_FILE, basename tep tai ve, xac minh lai SHA-256 trong pkexec truoc khi cai",
       "product": "BytwX Update",
       "classification": "Bao mat",
@@ -139,7 +139,7 @@
       ]
     },
     {
-      "id": "BX01014",
+      "id": "BX01.20261224.14",
       "title": "Sua bytwx-snap (ban lam viec hien tai, thoat sach se), bytwx-widgets (timer, Ha Noi, with open), bytwx-exe-helper (khong mo nguoc .exe, bottles-cli run)",
       "product": "Tien ich BytwX",
       "classification": "Loi",
@@ -149,7 +149,7 @@
       ]
     },
     {
-      "id": "BX01015",
+      "id": "BX01.20261224.15",
       "title": "Gan bat/tat tim may in Wi-Fi (avahi-daemon, cups-browsed) trong Cai dat > May in va may quet; cong LocalSend 53317 chi trong LAN",
       "product": "BytwX Settings",
       "classification": "Tinh nang",
