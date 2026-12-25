@@ -108,6 +108,7 @@ def main():
     else:
         # Không có fixes.json (Release tăng gói mới không kèm bản vá): vẫn sinh
         # manifest với fixes=[] — bytwx-update cần packages[] để so/ghi nhận cập nhật.
+        raw_fixes = []
         print("[manifest] Không có fixes.json — sinh manifest với fixes=[]", file=sys.stderr)
 
     def fix_key(fid):
