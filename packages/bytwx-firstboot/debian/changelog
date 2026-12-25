@@ -1,4 +1,5 @@
-bytwx-firstboot (0.4.1+bytwx5) bytwx; urgency=medium
+bytwx-firstboot (0.4.2+bytwx6) bytwx; urgency=medium
+  * Ket qua tung tac vu qua marker BYTWX-TASK (results dict 4 trang thai: Hoan tat / mot phan / That bai / Bo qua); co loi => khong mark_done
   * Tong ket trung thuc: liet ke buoc that bai, khong mark_done khi co loi (chay lai lan boot sau)
   * run_root timeout that (reader thread + killpg)
   * Chu giao dien chuan hoa, giua man hinh; goi tat "Cai dat BytwX" khoi Desktop sau khi cai

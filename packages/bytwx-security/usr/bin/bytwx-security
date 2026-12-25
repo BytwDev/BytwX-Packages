@@ -339,60 +339,89 @@ def _pending_security_updates() -> int:
 
 
 def safety_score() -> dict:
-    """Điểm an toàn 0–100 từ 5 tiêu chí (mỗi tiêu chí 20 điểm)."""
+    """HAI chỉ số riêng — trạng thái N/A (chưa cài / không kiểm tra được) KHÔNG tính là đạt:
+    - security_posture (bảo mật): UFW · AppArmor · DB ClamAV · bản vá bảo mật
+    - recovery (khả năng phục hồi): Timeshift snapshot · earlyoom
+    Điểm nhóm = 100 × đạt / tổng trọng số các tiêu chí KHÔNG phải N/A;
+    cả nhóm N/A => None (hiển thị 'chưa rõ'). Mỗi tiêu chí: pass/warn/fail/na."""
     criteria = []
 
     ufw_ok = _ufw_active()
-    criteria.append({"key": "ufw", "title": "Tường lửa UFW đang bật", "weight": 20,
-                     "score": 20 if ufw_ok else 0, "detail": "bật" if ufw_ok else "CHƯA bật"})
+    criteria.append({"key": "ufw", "group": "posture", "title": "Tường lửa UFW đang bật",
+                     "weight": 30, "score": 30 if ufw_ok else 0,
+                     "detail": "bật" if ufw_ok else "CHƯA bật"})
+
+    aa_count, aa_mode = _aa_profile_count()
+    if aa_count is None:
+        criteria.append({"key": "apparmor", "group": "posture", "title": "AppArmor có profile đang chạy",
+                         "weight": 20, "score": 0, "na": True,
+                         "detail": "không kiểm tra được AppArmor"})
+    else:
+        criteria.append({"key": "apparmor", "group": "posture", "title": "AppArmor có profile đang chạy",
+                         "weight": 20, "score": 20 if aa_count > 0 else 0,
+                         "detail": f"{aa_count} profile ({aa_mode})"})
 
     age = _clam_db_age_days()
     if age is None:
-        criteria.append({"key": "clamav", "title": "DB virus ClamAV mới", "weight": 20,
-                         "score": 20, "detail": "chưa cài ClamAV (không áp dụng)"})
+        criteria.append({"key": "clamav", "group": "posture", "title": "DB virus ClamAV mới",
+                         "weight": 30, "score": 0, "na": True,
+                         "detail": "chưa cài ClamAV (không áp dụng)"})
     elif age < 0:
-        criteria.append({"key": "clamav", "title": "DB virus ClamAV mới", "weight": 20,
-                         "score": 0, "detail": "CHƯA CÓ DB — cần freshclam"})
+        criteria.append({"key": "clamav", "group": "posture", "title": "DB virus ClamAV mới",
+                         "weight": 30, "score": 0, "detail": "CHƯA CÓ DB — cần freshclam"})
     elif age <= 3:
-        criteria.append({"key": "clamav", "title": "DB virus ClamAV mới", "weight": 20,
-                         "score": 20, "detail": f"{age} ngày"})
+        criteria.append({"key": "clamav", "group": "posture", "title": "DB virus ClamAV mới",
+                         "weight": 30, "score": 30, "detail": f"{age} ngày"})
     elif age <= 7:
-        criteria.append({"key": "clamav", "title": "DB virus ClamAV mới", "weight": 20,
-                         "score": 10, "detail": f"{age} ngày (nên cập nhật)"})
+        criteria.append({"key": "clamav", "group": "posture", "title": "DB virus ClamAV mới",
+                         "weight": 30, "score": 15, "detail": f"{age} ngày (nên cập nhật)"})
     else:
-        criteria.append({"key": "clamav", "title": "DB virus ClamAV mới", "weight": 20,
-                         "score": 0, "detail": f"{age} ngày (quá cũ)"})
-
-    recent = _timeshift_recent(14)
-    if recent is None:
-        criteria.append({"key": "timeshift", "title": "Snapshot Timeshift gần đây (≤ 14 ngày)",
-                         "weight": 20, "score": 20, "detail": "chưa cài Timeshift (không áp dụng)"})
-    else:
-        criteria.append({"key": "timeshift", "title": "Snapshot Timeshift gần đây (≤ 14 ngày)",
-                         "weight": 20, "score": 20 if recent else 0,
-                         "detail": "có mốc gần đây" if recent else "quá 14 ngày / chưa có mốc"})
-
-    early = _earlyoom_active()
-    criteria.append({"key": "earlyoom", "title": "earlyoom chống treo khi hết RAM đang chạy",
-                     "weight": 20, "score": 20 if early else 0,
-                     "detail": "đang chạy" if early else "không chạy"})
+        criteria.append({"key": "clamav", "group": "posture", "title": "DB virus ClamAV mới",
+                         "weight": 30, "score": 0, "detail": f"{age} ngày (quá cũ)"})
 
     pending = _pending_security_updates()
     if pending < 0:
-        criteria.append({"key": "updates", "title": "Không có bản vá bảo mật chờ", "weight": 20,
-                         "score": 20, "detail": "không kiểm tra được (mất mạng?)"})
+        criteria.append({"key": "updates", "group": "posture", "title": "Không có bản vá bảo mật chờ",
+                         "weight": 20, "score": 0, "na": True,
+                         "detail": "không kiểm tra được (mất mạng?) — KHÔNG tính là đạt"})
     else:
-        criteria.append({"key": "updates", "title": "Không có bản vá bảo mật chờ", "weight": 20,
-                         "score": 20 if pending == 0 else 0,
+        criteria.append({"key": "updates", "group": "posture", "title": "Không có bản vá bảo mật chờ",
+                         "weight": 20, "score": 20 if pending == 0 else 0,
                          "detail": f"{pending} bản vá chờ" if pending else "đã cập nhật"})
 
-    total = sum(c["score"] for c in criteria)
-    return {"total": total, "criteria": criteria}
+    recent = _timeshift_recent(14)
+    if recent is None:
+        criteria.append({"key": "timeshift", "group": "recovery",
+                         "title": "Snapshot Timeshift gần đây (≤ 14 ngày)",
+                         "weight": 60, "score": 0, "na": True,
+                         "detail": "chưa cài Timeshift (không áp dụng)"})
+    else:
+        criteria.append({"key": "timeshift", "group": "recovery",
+                         "title": "Snapshot Timeshift gần đây (≤ 14 ngày)",
+                         "weight": 60, "score": 60 if recent else 0,
+                         "detail": "có mốc gần đây" if recent else "quá 14 ngày / chưa có mốc"})
+
+    early = _earlyoom_active()
+    criteria.append({"key": "earlyoom", "group": "recovery",
+                     "title": "earlyoom chống treo khi hết RAM đang chạy",
+                     "weight": 40, "score": 40 if early else 0,
+                     "detail": "đang chạy" if early else "không chạy"})
+
+    def _group(group: str):
+        elig = [c for c in criteria if c["group"] == group and not c.get("na")]
+        if not elig:
+            return None
+        return round(100 * sum(c["score"] for c in elig) / sum(c["weight"] for c in elig))
+
+    return {"posture": _group("posture"), "recovery": _group("recovery"),
+            "criteria": criteria}
 
 
-def score_label(total: int) -> tuple[str, str]:
+def score_label(total) -> tuple[str, str]:
+    if total is None:
+        return "Chưa rõ", "#a8abb3"
     if total >= 80:
-        return "An toàn tốt", "#4cc38a"
+        return "Tốt", "#4cc38a"
     if total >= 50:
         return "Cần chú ý", "#e5c07b"
     return "Có rủi ro", "#e06c75"
@@ -1264,17 +1293,28 @@ class SecurityApp(Gtk.Window):
         threading.Thread(target=worker, daemon=True).start()
 
     def _apply_score(self, res: dict):
-        total = res["total"]
-        label, color = score_label(total)
+        posture, recovery = res["posture"], res["recovery"]
+        p_label, p_color = score_label(posture)
+        r_label, r_color = score_label(recovery)
+        p_txt = f"{posture}/100" if posture is not None else "chưa rõ"
+        r_txt = f"{recovery}/100" if recovery is not None else "chưa rõ"
         self.lbl_score_big.set_markup(
-            f"<span font='20pt' weight='bold' foreground='{color}'>{total}<small>/100</small></span>")
+            f"<span font='16pt' weight='bold' foreground='{p_color}'>Bảo mật {p_txt}</span>"
+            f"   <span font='16pt' weight='bold' foreground='{r_color}'>Phục hồi {r_txt}</span>")
         crit = res["criteria"]
         lines = []
         for c in crit:
-            mark = "✓" if c["score"] == c["weight"] else ("△" if 0 < c["score"] < c["weight"] else "✗")
-            lines.append(f"{mark} {c['title']} — {c['detail']} ({c['score']}/{c['weight']})")
+            if c.get("na"):
+                mark, score_part = "–", "chưa áp dụng"
+            elif c["score"] == c["weight"]:
+                mark, score_part = "✓", f"{c['score']}/{c['weight']}"
+            elif 0 < c["score"] < c["weight"]:
+                mark, score_part = "△", f"{c['score']}/{c['weight']}"
+            else:
+                mark, score_part = "✗", f"0/{c['weight']}"
+            lines.append(f"{mark} {c['title']} — {c['detail']} ({score_part})")
         self.lbl_score_txt.set_markup(
-            f"<b>{label}</b> — nhìn phát biết máy an toàn chưa:\n" +
+            f"<b>Bảo mật:</b> {p_label} · <b>Phục hồi:</b> {r_label} — N/A không tính là đạt:\n" +
             "\n".join(GLib.markup_escape_text(l) for l in lines))
         self.btn_rescore.set_sensitive(True)
         # bật/tắt nút sửa nhanh theo tiêu chí

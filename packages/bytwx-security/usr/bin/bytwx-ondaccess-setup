@@ -36,18 +36,33 @@ EOF
       systemctl unmask clamav-clamonacc.service 2>/dev/null || true
       systemctl enable --now clamav-clamonacc.service || true
     fi
-    # XÁC MINH THẬT: daemon phải sống, không chỉ enable thành công trên giấy.
-    # Khởi động lỗi (DB chưa có, cấu hình sai...) thì ROLLBACK về quét theo yêu cầu.
-    if ! systemctl is-active --quiet clamav-daemon; then
-      echo "[!] clamav-daemon KHÔNG khởi động được — rollback về quét theo yêu cầu."
+    # XÁC MINH THẬT: CẢ 2 thành phần — clamav-daemon (engine quét nền) VÀ
+    # clamav-clamonacc (theo dõi file on-access). Hai service khác nhau: daemon sống
+    # nhưng clamonacc chết thì vẫn KHÔNG có real-time. Chờ tối đa ~20s rồi kiểm tra.
+    wait_active() {
+      local unit="$1" i=0
+      while [ "$i" -lt 20 ]; do
+        systemctl is-active --quiet "$unit" 2>/dev/null && return 0
+        sleep 1; i=$((i + 1))
+      done
+      systemctl is-active --quiet "$unit" 2>/dev/null
+    }
+    rollback() {
+      echo "[!] $1 KHÔNG chạy được — rollback về quét theo yêu cầu."
       sed -i "/bytwx-security on-access (begin)/,/bytwx-security on-access (end)/d" "$CONF" 2>/dev/null || true
-      systemctl stop clamav-daemon 2>/dev/null || true
-      systemctl disable clamav-daemon 2>/dev/null || true
-      systemctl mask clamav-daemon.service 2>/dev/null || true
+      systemctl stop clamav-clamonacc.service clamav-daemon.service 2>/dev/null || true
+      systemctl disable clamav-clamonacc.service clamav-daemon.service 2>/dev/null || true
+      systemctl mask clamav-clamonacc.service clamav-daemon.service 2>/dev/null || true
       systemctl mask clamav-freshclam.service 2>/dev/null || true
       exit 1
+    }
+    if ! wait_active clamav-daemon; then
+      rollback clamav-daemon
     fi
-    echo "Real-time BẬT (đã xác minh daemon chạy) — chỉ /home, chỉ phát hiện (không chặn file). RAM tăng ~300-400 MB."
+    if has_unit clamav-clamonacc && ! wait_active clamav-clamonacc.service; then
+      rollback clamav-clamonacc.service
+    fi
+    echo "Real-time BẬT (đã xác minh clamav-daemon$(has_unit clamav-clamonacc && echo ' + clamav-clamonacc') chạy thật) — chỉ /home, chỉ phát hiện (không chặn file). RAM tăng ~300-400 MB."
     ;;
   off)
     # xóa đúng khối đánh dấu của BytwX, không đụng cấu hình khác của clamd

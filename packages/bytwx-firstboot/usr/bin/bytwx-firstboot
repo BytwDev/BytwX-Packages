@@ -12,6 +12,7 @@
 # Chạy tay: bytwx-firstboot --force
 import glob
 import queue
+import re
 import signal
 import os
 import shutil
@@ -176,22 +177,30 @@ echo '[OK] Tiếng Việt + fcitx5-unikey (Ctrl+Space) đã sẵn sàng (đăng 
 """
 
 
+def _task(key: str, body: str) -> str:
+    """Bọc 1 tác vụ root bằng marker 'BYTWX-TASK <key> rc=N' — worker đọc để lập
+    kết quả TỪNG tác vụ (success/failed), không còn đoán từ mã thoát chung."""
+    return f"echo 'BYTWX-TASK {key} begin'\n{body}\necho \"BYTWX-TASK {key} rc=$?\"\n"
+
+
 def build_root_script(sel: dict) -> str:
     """Sinh script bash root từ các lựa chọn (chỉ gồm mục người dùng đã tích)."""
     parts = ["set +e", "export DEBIAN_FRONTEND=noninteractive", "NEED_APT=0"]
     if sel.get("vi"):
-        parts.append(VI_SCRIPT)
+        parts.append(_task("vi", VI_SCRIPT))
     if sel.get("browser"):
-        parts.append("if dpkg -s firefox >/dev/null 2>&1; then echo '== Firefox: đã có sẵn — bỏ qua.'; "
-                     "else echo '== [1] Cài Firefox...'; apt-get update -y >/dev/null 2>&1; "
-                     "apt-get install -y firefox 2>&1 | tail -n 10; fi")
+        parts.append(_task("browser",
+            "if dpkg -s firefox >/dev/null 2>&1; then echo '== Firefox: đã có sẵn — bỏ qua.'; "
+            "else echo '== [1] Cài Firefox...'; apt-get update -y >/dev/null 2>&1; "
+            "apt-get install -y firefox 2>&1 | tail -n 10; fi"))
     if sel.get("codecs"):
-        parts.append("echo '== [1] Codec media...'; apt-get update -y >/dev/null 2>&1; "
-                     "if dpkg -s mint-meta-codecs >/dev/null 2>&1 || dpkg -s ubuntu-restricted-extras >/dev/null 2>&1; "
-                     "then echo '  = Đã có codec — bỏ qua.'; "
-                     "else (apt-get install -y mint-meta-codecs || apt-get install -y ubuntu-restricted-extras) 2>&1 | tail -n 15; fi")
+        parts.append(_task("codecs",
+            "echo '== [1] Codec media...'; apt-get update -y >/dev/null 2>&1; "
+            "if dpkg -s mint-meta-codecs >/dev/null 2>&1 || dpkg -s ubuntu-restricted-extras >/dev/null 2>&1; "
+            "then echo '  = Đã có codec — bỏ qua.'; "
+            "else (apt-get install -y mint-meta-codecs || apt-get install -y ubuntu-restricted-extras) 2>&1 | tail -n 15; fi"))
     if sel.get("power"):
-        parts.append(
+        parts.append(_task("power",
             "echo '== [2] Tối ưu nguồn/pin (power-profiles-daemon)...'; "
             "if dpkg -s power-profiles-daemon >/dev/null 2>&1; then echo '  = Đã có sẵn'; "
             "else apt-get update -y >/dev/null 2>&1; apt-get install -y power-profiles-daemon 2>&1 | tail -n 10; fi; "
@@ -199,45 +208,45 @@ def build_root_script(sel: dict) -> str:
             "  systemctl enable --now power-profiles-daemon.service >/dev/null 2>&1 || true; "
             "  command -v powerprofilesctl >/dev/null 2>&1 && powerprofilesctl set balanced >/dev/null 2>&1 || true; "
             "fi; "
-            "echo '  (Đổi Hiệu năng / Cân bằng / Tiết kiệm pin trong XFCE Power Manager hoặc powerprofilesctl.)'")
+            "echo '  (Đổi Hiệu năng / Cân bằng / Tiết kiệm pin trong XFCE Power Manager hoặc powerprofilesctl.)'"))
     if sel.get("nobt"):
-        parts.append(
+        parts.append(_task("nobt",
             "echo '== [2] Tắt Bluetooth...'; "
             "if systemctl is-enabled bluetooth.service >/dev/null 2>&1; then "
             "  systemctl disable --now bluetooth.service 2>&1 | tail -n 5; "
-            "else echo '  = Bluetooth đã tắt từ trước.'; fi")
+            "else echo '  = Bluetooth đã tắt từ trước.'; fi"))
     if sel.get("picom"):
-        parts.append(
+        parts.append(_task("picom",
             "echo '== [3] Cài picom (hiệu ứng đồ họa)...'; "
             "if command -v picom >/dev/null 2>&1; then echo '  = Đã có sẵn'; "
-            "else apt-get update -y >/dev/null 2>&1; apt-get install -y picom 2>&1 | tail -n 10; fi")
+            "else apt-get update -y >/dev/null 2>&1; apt-get install -y picom 2>&1 | tail -n 10; fi"))
     bundle = sel.get("bundle") or "none"
     if bundle in ("dev", "graphics", "creator"):
-        parts.append(
+        parts.append(_task("bundle",
             f"echo '== [3] Gói việc làm: {bundle} (có thể mất 5–20 phút)...'; "
             f"if command -v bytwx-bundles >/dev/null 2>&1; then bytwx-bundles {bundle} 2>&1; "
-            "else echo '  [!] Thiếu /usr/bin/bytwx-bundles — bỏ qua (cài lại trong BytwX Center).'; fi")
+            "else echo '  [!] Thiếu /usr/bin/bytwx-bundles — bỏ qua (cài lại trong BytwX Center).'; fi"))
     if sel.get("ufw"):
-        parts.append(
+        parts.append(_task("ufw",
             "echo '== [4] Tường lửa UFW (chặn vào, cho ra)...'; "
             "if command -v ufw >/dev/null 2>&1; then "
             "  ufw default deny incoming >/dev/null 2>&1; ufw default allow outgoing >/dev/null 2>&1; "
             "  if ufw status 2>/dev/null | grep -qi 'Status: active'; then echo '  = UFW đã bật sẵn.'; "
             "  else ufw --force enable 2>&1 | tail -n 5; fi; "
-            "else echo '  [!] Chưa có lệnh ufw — bỏ qua.'; fi")
+            "else echo '  [!] Chưa có lệnh ufw — bỏ qua.'; fi"))
     if sel.get("clamdb"):
-        parts.append(
+        parts.append(_task("clamdb",
             "echo '== [4] Cơ sở dữ liệu virus ClamAV lần đầu (~200–300 MB)...'; "
             "if ls /var/lib/clamav/*.cv[dd] >/dev/null 2>&1; then echo '  = DB ClamAV đã có sẵn — bỏ qua.'; "
             "elif command -v freshclam >/dev/null 2>&1; then freshclam --stdout 2>&1 | tail -n 20; "
-            "else echo '  [!] Chưa có freshclam — cài gói clamav-freshclam.'; fi")
+            "else echo '  [!] Chưa có freshclam — cài gói clamav-freshclam.'; fi"))
     if sel.get("snapshot"):
-        parts.append(
+        parts.append(_task("snapshot",
             "echo '== [4] Snapshot Timeshift đầu tiên...'; "
             "if ! command -v timeshift >/dev/null 2>&1; then echo '  [!] Chưa có timeshift — bỏ qua (cài + cấu hình trong BytwX Center → Khôi phục).'; "
             "elif timeshift --list 2>/dev/null | grep -qE '^[[:space:]]*[0-9]+[[:space:]]+[0-9]{4}-[0-9]{2}-[0-9]{2}'; then "
             "  echo '  = Đã có snapshot Timeshift — bỏ qua.'; "
-            "else timeshift --create --comments 'BytwX First Boot' 2>&1 | tail -n 20; fi")
+            "else timeshift --create --comments 'BytwX First Boot' 2>&1 | tail -n 20; fi"))
     parts.append("echo '=== Hoàn tất phần thiết lập hệ thống (cần quyền root) ==='")
     return "\n".join(parts)
 
@@ -689,20 +698,32 @@ def main() -> int:
                 def ui(fn, *a):
                     GLib.idle_add(fn, *a)
 
+                # Kết quả TỪNG tác vụ: success / failed / skipped — GUI phân biệt 4 trạng thái
+                # (Hoàn tất / Hoàn tất một phần / Thất bại / Đã bỏ qua).
+                task_keys = ("vi", "browser", "codecs", "power", "nobt", "picom",
+                             "bundle", "ufw", "clamdb", "snapshot")
+                results: dict = {k: ("pending" if sel.get(k)
+                                     or (k == "bundle" and (sel.get("bundle") or "none")
+                                        in ("dev", "graphics", "creator"))
+                                     else "skipped") for k in task_keys}
+                results["layout"] = "pending"
+                results["effects"] = "pending"
+
+                def on_line(line: str):
+                    ui(self.append, line)
+                    m = re.match(r"BYTWX-TASK (\S+) rc=(\d+)", line)
+                    if m and m.group(1) in results:
+                        results[m.group(1)] = "success" if m.group(2) == "0" else "failed"
+
                 ui(self.append, "=== BytwX First Boot 0.4 ===\n")
-                # Trạng thái từng bước — KHÔNG báo "Hoàn tất" khi có bước thất bại
-                failures: list = []
                 if root_needed:
-                    rc = run_root(script, lambda line: ui(self.append, line))
+                    rc = run_root(script, on_line)
                     ui(self.append, f"\n[mã thoát phần root: {rc}]\n")
-                    if rc != 0:
-                        failures.append(("Thiết lập hệ thống", rc))
                 # Bước 3 (quyền người dùng): bố cục taskbar + preset hiệu ứng
                 ui(self.append, "\n== [3] Áp bố cục taskbar...\n")
                 rc_l = run_user(["bytwx-layout", sel.get("layout") or "win11"], lambda t: ui(self.append, t))
                 ui(self.append, f"[mã thoát bytwx-layout: {rc_l}]\n")
-                if rc_l != 0:
-                    failures.append(("Bố cục taskbar", rc_l))
+                results["layout"] = "success" if rc_l == 0 else "failed"
                 # Chọn preset hiệu ứng: auto = máy ảo -> light, máy thật -> smooth
                 fx = sel.get("effects") or "auto"
                 if fx == "auto":
@@ -725,33 +746,39 @@ def main() -> int:
                 ui(self.append, f"[mã thoát bytwx-effects: {rc_e}]\n")
                 if rc_e != 0:
                     ui(self.append, "  (bytwx-effects báo lỗi — giữ compositor xfwm4, máy vẫn dùng bình thường.)\n")
-                    failures.append((f"Hiệu ứng {fx}", rc_e))
-                if failures:
-                    # CÓ BƯỚC THẤT BẠI: không mark_done() — wizard sẽ chạy lại lần boot sau,
-                    # tổng kết liệt kê rõ bước lỗi để người dùng biết cần thử lại phần nào.
-                    detail = ", ".join(f"{n} (mã {rc})" for n, rc in failures)
-                    ui(self.append, f"\n[!] MỘT SỐ BƯỚC CHƯA XONG: {detail}\n")
-                    ui(self.append, "    Chạy lại: 'bytwx-firstboot --force' hoặc lần boot sau sẽ được nhắc lại.\n")
-                    GLib.idle_add(self.done, failures)
-                else:
-                    try:
-                        mark_done()
-                    except Exception:  # noqa: BLE001
-                        pass
-                    ui(self.done, None)
+                results["effects"] = "success" if rc_e == 0 else "failed"
+                # Tác vụ pending đến hết = đã chạy nhưng không phát mã (coi như thất bại)
+                for k, v in results.items():
+                    if v == "pending":
+                        results[k] = "failed"
+                GLib.idle_add(self.done, results)
 
             threading.Thread(target=worker, daemon=True).start()
 
-        def done(self, failures=None):
+        def done(self, results=None):
             self.running = False
-            if failures:
-                detail = ", ".join(n for n, _rc in failures)
-                self.lbl_msg.set_text("⚠ Hoàn tất MỘT PHẦN — chưa xong: " + detail +
-                                      ". Xem Chi tiết; chạy lại 'bytwx-firstboot --force' khi sẵn sàng.")
+            results = results or {}
+            failed = sorted(k for k, v in results.items() if v == "failed")
+            skipped = sorted(k for k, v in results.items() if v == "skipped")
+            pending = sorted(k for k, v in results.items() if v == "pending")
+            if pending:
+                failed = sorted(set(failed) | set(pending))
+            if failed:
+                all_failed = not [k for k, v in results.items() if v == "success"]
+                verdict = "THẤT BẠI" if all_failed else "Hoàn tất MỘT PHẦN"
+                # CÓ BƯỚC THẤT BẠI ⇒ KHÔNG mark_done(): lần boot sau wizard sẽ nhắc lại
+                self.lbl_msg.set_text(f"⚠ {verdict} — chưa xong: {', '.join(failed)}. "
+                                      "Xem Chi tiết; chạy lại 'bytwx-firstboot --force' khi sẵn sàng.")
                 self.btn_next.set_label("Đóng")
             else:
+                try:
+                    mark_done()
+                except Exception:  # noqa: BLE001
+                    pass
+                skipped_note = (f" (đã bỏ qua: {', '.join(skipped)})" if skipped else "")
                 self.lbl_msg.set_text("✓ Hoàn tất — bạn có thể đóng cửa sổ này. "
-                                      "Nếu chọn tiếng Việt bộ gõ hoặc đổi bố cục, hãy đăng xuất/đăng nhập lại một lần.")
+                                      "Nếu chọn tiếng Việt bộ gõ hoặc đổi bố cục, hãy đăng xuất/đăng nhập lại một lần."
+                                      + skipped_note)
                 self.btn_next.set_label("Đóng")
             lbl = self.lbl_msg.get_style_context()
             lbl.add_class("dim")
