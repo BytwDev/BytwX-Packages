@@ -1290,12 +1290,14 @@ class SecurityApp(Gtk.Window):
         return False
 
     def _fix_score_item(self, key: str):
+        # Script cố định (không có dữ liệu người dùng) — KHÔNG có '; true' cuối:
+        # mã thoát phải phản ánh đúng thất bại, GUI không báo 'đã sửa' khi lệnh lỗi.
         if key == "ufw":
             script = ("ufw default deny incoming && ufw default allow outgoing && "
-                      "ufw --force enable && systemctl enable ufw 2>/dev/null; true")
+                      "ufw --force enable && systemctl enable ufw")
         else:  # earlyoom
             script = ("command -v earlyoom >/dev/null || DEBIAN_FRONTEND=noninteractive "
-                      "apt-get install -y earlyoom; systemctl enable --now earlyoom; true")
+                      "apt-get install -y earlyoom; systemctl enable --now earlyoom")
         self.lbl_score_txt.set_markup("Đang sửa… (hỏi quyền quản trị)")
         rc, out = run_cmd(["pkexec", "bash", "-c", script], timeout=300)
         buf = self.txt_audit.get_buffer()

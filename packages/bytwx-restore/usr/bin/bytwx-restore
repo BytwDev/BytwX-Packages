@@ -33,6 +33,7 @@ def notify(msg: str) -> None:
 
 
 def pkexec_sh(script: str, timeout=3600):
+    """Chạy script shell CỐ ĐỊNH qua pkexec — KHÔNG BAO GIỜ đưa dữ liệu người dùng vào đây."""
     try:
         p = subprocess.run(["pkexec", "bash", "-c", script],
                            capture_output=True, text=True, timeout=timeout)
@@ -41,6 +42,25 @@ def pkexec_sh(script: str, timeout=3600):
         return 127, "Không tìm thấy pkexec"
     except Exception as exc:
         return 1, str(exc)
+
+
+def pkexec_args(args: list, timeout=3600):
+    """Chạy lệnh trực tiếp qua argv (không qua shell) — an toàn với dữ liệu người dùng:
+    ký tự đặc biệt trong tham số KHÔNG thể thoát ra để chèn lệnh khác."""
+    try:
+        p = subprocess.run(["pkexec"] + args,
+                           capture_output=True, text=True, timeout=timeout)
+        return p.returncode, (p.stdout or "") + (p.stderr or "")
+    except FileNotFoundError:
+        return 127, "Không tìm thấy pkexec"
+    except Exception as exc:
+        return 1, str(exc)
+
+
+def safe_snapshot_id(snap: str):
+    """Chỉ nhận ID mốc Timeshift hợp lệ (chữ/số/dấu gạch/chấm) — chặn chèn lệnh qua ID."""
+    snap = (snap or "").strip()
+    return snap if re.fullmatch(r"[A-Za-z0-9._-]+", snap) else None
 
 
 def list_snapshots() -> list[dict]:
@@ -298,10 +318,13 @@ class RestoreApp(Gtk.Window):
         dlg.destroy()
         self.lock(True)
         self.set_state("Đang tạo mốc… (có thể mất vài phút, có thể hỏi quyền)")
-        self.append_log(f"\n$ timeshift --create --comments \"{note}\" --tags O\n")
+        self.append_log("\n$ timeshift --create (ghi chú do người dùng nhập, chạy qua argv an toàn)\n")
 
         def worker():
-            rc, out = pkexec_sh(f"timeshift --create --comments \"{note}\" --tags O", timeout=3600)
+            # GHI CHÚ do người dùng nhập được truyền qua ARGV — không ghép vào chuỗi shell,
+            # ký tự đặc biệt trong ghi chú không thể thoát ra để chèn lệnh (shell injection).
+            rc, out = pkexec_args(["timeshift", "--create", "--comments", note, "--tags", "O"],
+                                  timeout=3600)
             GLib.idle_add(self._after_create, rc, out)
 
         threading.Thread(target=worker, daemon=True).start()
@@ -367,15 +390,20 @@ class RestoreApp(Gtk.Window):
             return
         if resp != Gtk.ResponseType.OK:
             return
+        snap = safe_snapshot_id(snap)
+        if snap is None:
+            notify("Mốc không hợp lệ — không khôi phục.")
+            self.lock(False)
+            return
         self.lock(True)
         self.set_state("Đang khôi phục… (có thể mất vài phút đến hàng chục phút)")
         self.append_log(f"\n$ timeshift --restore --snapshot {snap} --yes\n")
 
         def worker():
-            rc, out = pkexec_sh(
-                f"timeshift --restore --snapshot \"{snap}\" --yes 2>&1; "
-                "if [ -f /var/run/reboot-required ] || grep -qiE 'reboot|restart' <<<\"$(tail -5 /tmp/timeshift-out 2>/dev/null)\"; then "
-                "echo REBOOT-REQUIRED; fi", timeout=7200)
+            # Gọi timeshift TRỰC TIẾP qua argv + BẢO TOÀN exit code:
+            # thất bại của timeshift không bao giờ bị lệnh sau che mất (không chạy thêm shell).
+            rc, out = pkexec_args(["timeshift", "--restore", "--snapshot", snap, "--yes"],
+                                  timeout=7200)
             GLib.idle_add(self._after_restore, rc, out)
 
         threading.Thread(target=worker, daemon=True).start()
@@ -384,8 +412,15 @@ class RestoreApp(Gtk.Window):
         self.append_log(out[-3000:] + "\n")
         self.lock(False)
         if rc != 0:
-            notify(f"Khôi phục chưa xong (mã {rc}) — xem Chi tiết.")
-            self.set_state("Khôi phục gặp lỗi — xem Chi tiết.")
+            notify(f"Khôi phục CHƯA THÀNH CÔNG (mã {rc}) — xem Chi tiết trước khi thử lại.")
+            self.set_state("Khôi phục gặp lỗi — hệ thống KHÔNG được thay đổi bảo đảm.")
+            return False
+        # Kiểm tra yêu cầu khởi động lại RIÊNG (không ảnh hưởng mã thoát của timeshift):
+        need_reboot = os.path.exists("/var/run/reboot-required") or \
+            bool(re.search(r"reboot|restart", out, re.IGNORECASE))
+        if not need_reboot:
+            notify("Khôi phục hoàn tất.")
+            self.refresh()
             return False
         ask = Gtk.MessageDialog(transient_for=self, modal=True,
                                 message_type=Gtk.MessageType.QUESTION, buttons=Gtk.ButtonsType.NONE)

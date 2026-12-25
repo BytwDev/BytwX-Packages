@@ -11,11 +11,14 @@
 # ISO vẫn gọn — mục nặng (gói việc làm, ClamAV DB) chỉ tải khi người dùng tích chọn.
 # Chạy tay: bytwx-firstboot --force
 import glob
+import queue
+import signal
 import os
 import shutil
 import subprocess
 import sys
 import threading
+import time
 
 MARKER = os.path.expanduser("~/.config/bytwx-firstboot.done")
 
@@ -240,14 +243,54 @@ def build_root_script(sel: dict) -> str:
 
 
 def run_root(script: str, log, timeout: int = 7200) -> int:
+    """Chạy script root qua pkexec với timeout THẬT: reader thread + queue (vòng
+    for-line có thể chờ vô hạn khi tiến trình im lặng), quá hạn thì kill CẢ NHÓM."""
+    q: "queue.Queue[str | None]" = queue.Queue()
+    p = None
     try:
         p = subprocess.Popen(["pkexec", "bash", "-c", script],
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                             text=True, errors="replace")
+                             text=True, errors="replace", start_new_session=True)
         assert p.stdout is not None
-        for line in p.stdout:
+
+        def _reader():
+            try:
+                for line in p.stdout:  # type: ignore[union-attr]
+                    q.put(line)
+            except Exception:
+                pass
+            finally:
+                q.put(None)
+
+        threading.Thread(target=_reader, daemon=True).start()
+        start = time.time()
+        while True:
+            remaining = timeout - (time.time() - start)
+            if remaining <= 0:
+                try:
+                    os.killpg(p.pid, signal.SIGTERM)
+                except (ProcessLookupError, PermissionError):
+                    try:
+                        p.kill()
+                    except Exception:
+                        pass
+                try:
+                    p.wait(timeout=10)
+                except Exception:
+                    try:
+                        os.killpg(p.pid, signal.SIGKILL)
+                    except Exception:
+                        pass
+                log("[!] Quá thời gian chờ — đã dừng tác vụ (mã 124).\n")
+                return 124
+            try:
+                line = q.get(timeout=min(0.5, remaining))
+            except queue.Empty:
+                continue
+            if line is None:
+                break
             log(line)
-        return p.wait(timeout=timeout)
+        return p.wait()
     except Exception as exc:  # noqa: BLE001
         log(f"[!] {exc}\n")
         return 1

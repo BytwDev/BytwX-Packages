@@ -21,6 +21,8 @@
 # Chạy nền: bytwx-update --check [--notify]  (systemd user timer bytwx-update-check.timer gọi mỗi ngày).
 # Quyền root chỉ qua pkexec; app không chạy sudo.
 import datetime
+import queue
+import signal
 import json
 import os
 import re
@@ -400,24 +402,60 @@ def record_history(info):
 
 
 def root_script(script, progress=None, log=None, timeout=3600, phase=(0.0, 1.0)):
-    """Chạy script bash qua pkexec, phát log theo dòng."""
+    """Chạy script bash qua pkexec, phát log theo dòng.
+    Timeout THẬT: vòng `for line in p.stdout` có thể chờ vô hạn khi tiến trình im lặng
+    (APT treo, fwupd chờ...). Dùng reader thread + queue + kill CẢ NHÓM tiến trình
+    (pkexec -> bash -> apt con) bằng start_new_session + os.killpg."""
     p = subprocess.Popen(["pkexec", "bash", "-c", script], stdout=subprocess.PIPE,
-                         stderr=subprocess.STDOUT, text=True, errors="replace")
+                         stderr=subprocess.STDOUT, text=True, errors="replace",
+                         start_new_session=True)  # nhóm tiến trình riêng để kill gọn
     lines = 0
     start = time.time()
+    q: "queue.Queue[str | None]" = queue.Queue()
     assert p.stdout is not None
-    for line in p.stdout:
+
+    def _reader():
+        try:
+            for line in p.stdout:
+                q.put(line)
+        except Exception:
+            pass
+        finally:
+            q.put(None)
+
+    threading.Thread(target=_reader, daemon=True).start()
+    while True:
+        remaining = timeout - (time.time() - start)
+        if remaining <= 0:
+            try:
+                os.killpg(p.pid, signal.SIGTERM)   # dừng cả nhóm (pkexec+bash+apt con)
+            except (ProcessLookupError, PermissionError):
+                try:
+                    p.kill()
+                except Exception:
+                    pass
+            try:
+                p.wait(timeout=10)
+            except Exception:
+                try:
+                    os.killpg(p.pid, signal.SIGKILL)
+                except Exception:
+                    pass
+            if log:
+                log("[!] Quá thời gian chờ — đã dừng tác vụ (mã 124).\n")
+            return 124
+        try:
+            line = q.get(timeout=min(0.5, remaining))
+        except queue.Empty:
+            continue
+        if line is None:
+            break
         lines += 1
         if log:
             log(line)
         if progress:
             frac = min(0.95, lines / 60.0)
             progress(phase[0] + (phase[1] - phase[0]) * frac, "")
-        if time.time() - start > timeout:
-            p.kill()
-            if log:
-                log("[!] Quá thời gian chờ — đã dừng.\n")
-            return 124
     return p.wait()
 
 
@@ -933,12 +971,12 @@ def launch_gui():
 
         def _precreate_snapshot(self, only):
             note = f"Trước cập nhật BytwX {datetime.datetime.now():%d/%m/%Y %H:%M}"
+            # Ghi chú qua ARGV trực tiếp (không qua shell) — chặn chèn lệnh qua nội dung ghi chú
             if shutil.which("bytwx-restore"):
-                rc, out = run_cmd(["pkexec", "bash", "-c",
-                                   f"bytwx-restore --create-note \"{note}\""], timeout=3600)
+                rc, out = run_cmd(["pkexec", "bytwx-restore", "--create-note", note], timeout=3600)
             else:
-                rc, out = run_cmd(["pkexec", "bash", "-c",
-                                   f"timeshift --create --comments \"{note}\" --tags O"], timeout=3600)
+                rc, out = run_cmd(["pkexec", "timeshift", "--create",
+                                   "--comments", note, "--tags", "O"], timeout=3600)
             self._ui(self.log, f"=== Tạo mốc khôi phục (mã {rc}) ===\n{out[-600:]}\n\n")
             if rc == 0:
                 self._ui(self.lbl_status.set_text, "Đã tạo mốc — bắt đầu cập nhật…")
@@ -1007,8 +1045,9 @@ def launch_gui():
                     if not shutil.which("timeshift"):
                         log("  (chưa cài timeshift — bỏ qua snapshot)\n")
                         return 0
+                    # pipefail: thất bại của timeshift không bị tail che mất (đã gặp cảnh báo audit)
                     return root_script(
-                        "timeshift --create --comments 'BytwX Update: trước cập nhật' 2>&1 | tail -n 30",
+                        "set -o pipefail; timeshift --create --comments 'BytwX Update: trước cập nhật' 2>&1 | tail -n 30",
                         progress=progress, log=log, timeout=1800, phase=(lo, hi))
                 run_phase("Timeshift snapshot", do_snapshot)
 

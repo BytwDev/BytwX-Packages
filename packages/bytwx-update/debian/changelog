@@ -1,4 +1,5 @@
-bytwx-update (1.3+bytwx4) bytwx; urgency=medium
+bytwx-update (1.3.1+bytwx5) bytwx; urgency=medium
+  * Timeout that (reader thread + killpg), goi note snapshot qua argv, pipefail timeshift
 
   * Chong downgrade: khong so sanh duoc phien ban thi bo qua, khong cai mu
   * Xac minh chu ky minisign SHA256SUMS.sig khi Release co (thieu key/tool la tu choi cai)

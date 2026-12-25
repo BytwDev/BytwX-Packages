@@ -444,25 +444,41 @@ class UninstallApp(Gtk.Window):
                         "DEBIAN_FRONTEND=noninteractive apt-get autoremove -y --purge"], timeout=1800)
             if do_data and data_dirs:
                 say("Đang dọn cấu hình/cache còn sót…")
+                failed = 0
+                home = os.path.realpath(os.path.expanduser("~"))
                 for d in data_dirs:
-                    d = os.path.expanduser(d)
-                    if os.path.isdir(d) and not os.path.islink(d) and d.startswith(os.path.expanduser("~")):
-                        shutil.rmtree(d, ignore_errors=True)
+                    d = os.path.realpath(os.path.expanduser(d))
+                    if os.path.isdir(d) and not os.path.islink(d) \
+                            and os.path.commonpath([home, d]) == home:
+                        try:
+                            shutil.rmtree(d)
+                        except OSError:
+                            failed += 1
+                steps.append(("Xóa dữ liệu", 1 if failed else 0))
             if fp_ids:
                 say(f"Đang gỡ {len(fp_ids)} app Flatpak…")
-                sh(["flatpak", "uninstall", "-y", *(["--delete-data"] if do_data else []), *fp_ids],
-                   timeout=1800)
-            GLib.idle_add(self._after_uninstall)
+                rc, _o = sh(["flatpak", "uninstall", "-y", *(["--delete-data"] if do_data else []), *fp_ids],
+                            timeout=1800)
+                steps.append((f"Flatpak ({len(fp_ids)} app)", rc))
+            GLib.idle_add(self._after_uninstall, steps)
 
         threading.Thread(target=worker, daemon=True).start()
 
-    def _after_uninstall(self):
+    def _after_uninstall(self, steps):
         self.spinner.stop()
         self.busy = False
-        self.lbl_state.set_text(f"Hoàn tất lúc {datetime.now():%H:%M:%S} — quét lại danh sách…")
+        failed = [name for name, rc in steps if rc != 0]
+        if not steps:
+            self.lbl_state.set_text("Không có thao tác nào được thực hiện.")
+        elif not failed:
+            self.lbl_state.set_text(f"Hoàn tất ({len(steps)} bước OK) lúc "
+                                    f"{datetime.now():%H:%M:%S} — quét lại danh sách…")
+        else:
+            self.lbl_state.set_text("HOÀN TẤT MỘT PHẦN — bước thất bại: "
+                                    + ", ".join(failed) + " (xem nhật ký).")
         rc, out = sh(["df", "-BG", "/"], timeout=10)
         if rc == 0:
-            self.lbl_state.set_text(f"Hoàn tất. {out.strip().splitlines()[-1]}")
+            self.lbl_state.set_text(self.lbl_state.get_text() + " " + out.strip().splitlines()[-1])
         self.load()
         return False
 

@@ -188,14 +188,23 @@ def _check_home(_):
         return "fail", out.strip().splitlines()[0]
     return "ok", "Quyền thư mục home của mọi user đều đúng."
 
+# KHÔNG chown -R toàn bộ home: làm mất quyền riêng người dùng đã đặt (thư mục chia sẻ,
+# workspace, dữ liệu app) và có thể đi qua mount point. Chỉ sửa các mục AN TOÀN, XÁC ĐỊNH:
+#   - .Xauthority sai chủ -> chown lại (file cụ thể, đã kiểm tra trong _check_home)
+#   - thư mục home sai owner -> chown CHỈ thư mục gốc (không đệ quy)
+#   - .ssh sai quyền -> chmod 700 thư mục + 600 key (không chạm nội dung khác)
 FIX_HOME = (
     "for h in /home/*; do "
     "[ -d \"$h\" ] || continue; [ -L \"$h\" ] && continue; "
     "u=\"$(stat -c %U \"$h\")\"; [ \"$u\" = root ] && continue; "
     "uid=\"$(id -u \"$u\" 2>/dev/null)\" || continue; "
     "gid=\"$(id -g \"$u\")\"; "
-    "chown -R \"$u:$gid\" \"$h\"; chmod 755 \"$h\"; chmod 700 \"$h/.ssh\" 2>/dev/null; "
-    "done; echo 'Đã sửa quyền home.'"
+    "[ \"$(stat -c %u \"$h\")\" != \"$uid\" ] && chown \"$uid:$gid\" \"$h\"; "
+    "[ -f \"$h/.Xauthority\" ] && [ \"$(stat -c %u \"$h/.Xauthority\")\" != \"$uid\" ] "
+    "&& chown \"$uid:$gid\" \"$h/.Xauthority\"; "
+    "[ -d \"$h/.ssh\" ] && chown \"$uid:$gid\" \"$h/.ssh\" "
+    "&& find \"$h/.ssh\" -maxdepth 1 -type f -exec chmod 600 {} + 2>/dev/null; "
+    "done; echo 'Đã sửa các quyền home sai (chỉ mục xác định, không đụng dữ liệu khác).'"
 )
 
 

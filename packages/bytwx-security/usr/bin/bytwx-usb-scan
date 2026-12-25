@@ -65,19 +65,29 @@ fi
 
 [ ${#MOUNTS[@]} -gt 0 ] || { log "Không có phân vùng USB nào để quét"; exit 0; }
 
+# Mã thoát clamscan: 0 = sạch · 1 = phát hiện · 2 = LỖI QUÉT (DB lỗi/đọc file thất bại...).
+# KHÔNG BAO GIỜ coi "không quét được" là "sạch" — thông báo phải phản ánh đúng 3 trạng thái.
 for m in "${MOUNTS[@]}"; do
   [ -d "$m" ] || continue
   log "Bắt đầu quét: $m"
   notify "Đang quét USB: $m"
-  OUT=$(nice -n 19 clamscan -r -i --max-filesize=200M --max-scansize=800M "$m" 2>/dev/null || true)
+  # --alert-exceeds-max: file vượt giới hạn bị BÁO CÁO thay vì bỏ qua im lặng
+  RC=0
+  OUT=$(nice -n 19 clamscan -r -i --max-filesize=200M --max-scansize=800M \
+         --alert-exceeds-max=yes "$m" 2>&1) || RC=$?
   INFECTED="$(printf '%s\n' "$OUT" | grep -c 'FOUND' || true)"
   INFECTED="${INFECTED:-0}"
   if [ "$INFECTED" -gt 0 ]; then
     printf '%s\n' "$OUT" | grep 'FOUND' >> "$LOG" 2>/dev/null || true
-    log "PHÁT HIỆN $INFECTED file đáng ngờ trong $m"
+    log "PHÁT HIỆN $INFECTED file đáng ngờ trong $m (clamscan mã $RC)"
     notify "CẢNH BÁO: $INFECTED file đáng ngờ trong $m — chi tiết: $LOG"
+  elif [ "$RC" -ne 0 ]; then
+    # Lỗi quét (DB chưa có/hỏng, I/O, thiếu quyền...) — tuyệt đối KHÔNG báo "sạch"
+    printf '%s\n' "$OUT" | tail -n 20 >> "$LOG" 2>/dev/null || true
+    log "QUÉT THẤT BẠI tại $m (clamscan mã $RC) — KHÔNG xác định được trạng thái"
+    notify "Quét CHƯA ĐẦY ĐỦ: $m (lỗi ClamAV) — hãy cập nhật DB rồi quét lại trong BytwX Security"
   else
-    log "Sạch: $m"
+    log "Sạch: $m (quét hoàn tất, không phát hiện)"
     notify "USB an toàn: $m"
   fi
 done

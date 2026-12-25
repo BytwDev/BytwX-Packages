@@ -19,8 +19,10 @@ on:
     tags: ["v*"]
   workflow_dispatch:
 
+# Quyền theo nguyên tắc ít đặc quyền: mặc định CHỈ đọc; riêng job release cần ghi
+# để tạo Release. Job lint/security/detect/build không được quyền ghi.
 permissions:
-  contents: write   # cần để tạo Release
+  contents: read
 
 jobs:
   lint:
@@ -219,6 +221,8 @@ jobs:
     needs: build
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
+    permissions:
+      contents: write   # riêng job này cần ghi để tạo Release
     steps:
       - name: Lấy mã nguồn (để đọc releases/<tag>.md + lịch sử commit)
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
@@ -290,15 +294,11 @@ jobs:
           [ -f out/SHA256SUMS.sig ] && ASSETS+=(out/SHA256SUMS.sig)
           [ -f out/update-manifest.json ] && ASSETS+=(out/update-manifest.json)
           if gh release view "$TAG" >/dev/null 2>&1; then
-            # Xoá asset cũ không còn trong bản build này (đổi version gói khi đẩy lại tag)
-            for old in $(gh release view "$TAG" --json assets -q '.assets[].name'); do
-              keep=0
-              for a in "${ASSETS[@]}"; do [ "$(basename "$a")" = "$old" ] && keep=1; done
-              [ "$keep" = "0" ] && { echo "Xoá asset cũ: $old"; gh release delete-asset "$TAG" "$old" --yes; } || true
-            done
-            gh release upload "$TAG" "${ASSETS[@]}" --clobber
-            gh release edit "$TAG" --notes-file release-notes.md
-          else
-            gh release create "$TAG" "${ASSETS[@]}" --title "BytwX packages $TAG" \
-              --notes-file release-notes.md
+            # Tag đã phát hành là BẤT BIẾN (README: không đẩy lại) — CI KHÔNG ghi đè:
+            # xóa/đè asset của Release cũ sẽ phá tính tái lập và có thể gây downgrade.
+            # Muốn sửa lỗi => tạo tag mới (bump version + releases/<tag>.md).
+            echo "::error::Release $TAG đã tồn tại — tag đã phát hành là bất biến. Hãy tạo tag mới thay vì đẩy lại tag cũ."
+            exit 1
           fi
+          gh release create "$TAG" "${ASSETS[@]}" --title "BytwX packages $TAG" \
+            --notes-file release-notes.md

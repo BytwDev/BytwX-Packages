@@ -1,4 +1,5 @@
-bytwx-uninstaller (1.0.1+bytwx2) bytwx; urgency=medium
+bytwx-uninstaller (1.0.2+bytwx3) bytwx; urgency=medium
+  * Bao ket qua tung buoc (purge/autoremove/data/flatpak), validate ten goi
 
   * Cap nhat file .desktop: ten tieng Viet, icon Fluent rieng
 

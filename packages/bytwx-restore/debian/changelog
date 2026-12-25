@@ -1,4 +1,5 @@
-bytwx-restore (1.0.1+bytwx2) bytwx; urgency=medium
+bytwx-restore (1.0.2+bytwx3) bytwx; urgency=medium
+  * Restore: goi timeshift qua argv (chan shell injection), bao toan exit code restore, validate snapshot ID
 
   * Cap nhat file .desktop: ten tieng Viet, icon Fluent rieng
 

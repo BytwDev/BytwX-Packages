@@ -67,6 +67,52 @@ def safe_rel(path: str) -> bool:
     return ".." not in parts and all(p not in ("", ".") for p in parts)
 
 
+# Giới hạn tài nguyên khi khôi phục archive — chặn tar-bomb / đầy ổ đĩa / cạn RAM:
+MAX_MEMBERS = 20000        # số tệp tối đa trong một gói
+MAX_TOTAL_BYTES = 2 * 1024**3   # tổng dung lượng giải nén tối đa (~2 GB)
+MAX_FILE_BYTES = 512 * 1024**2  # một tệp tối đa (~512 MB)
+HOME_REAL = os.path.realpath(HOME)
+
+
+def within_home(path: str) -> bool:
+    """Kiểm tra ranh giới ĐÚNG (không dùng startswith: /home/user cũng là tiền tố
+    của /home/user-backup). Dùng commonpath để chặn vượt ra ngoài HOME."""
+    try:
+        return os.path.commonpath([HOME_REAL, os.path.realpath(path)]) == HOME_REAL
+    except (ValueError, OSError):
+        return False
+
+
+def parents_escaped_home(dest: str) -> bool:
+    """Kiểm tra TẤT CẢ thư mục cha của dest: nếu thành phần nào là symlink trỏ
+    ra ngoài HOME (vd ~/.config -> /mnt/external) thì việc makedirs/ghi file
+    sẽ đi xuyên qua nó — phải bỏ qua thành phần này."""
+    cur = os.path.dirname(os.path.abspath(dest))
+    while len(cur) > len(HOME_REAL):
+        if os.path.islink(cur) and not within_home(os.path.realpath(cur)):
+            return True
+        cur = os.path.dirname(cur)
+    return False
+
+
+def archive_over_limits(members) -> str | None:
+    """Trả về lý do vi phạm giới hạn tài nguyên (None = an toàn về số lượng/dung lượng)."""
+    if len(members) > MAX_MEMBERS:
+        return f"quá nhiều tệp trong gói ({len(members)} > {MAX_MEMBERS})"
+    total = 0
+    for m in members:
+        # Không chấp nhận device node / fifo / hardlink trong gói cấu hình
+        if not (m.isfile() or m.isdir() or m.issym()):
+            return f"thành phần không phải tệp/thư mục/symlink: {m.name}"
+        if m.isfile():
+            if m.size > MAX_FILE_BYTES:
+                return f"tệp quá lớn: {m.name} ({m.size} bytes)"
+            total += m.size
+            if total > MAX_TOTAL_BYTES:
+                return f"tổng dung lượng giải nén vượt {MAX_TOTAL_BYTES} bytes (tar-bomb?)"
+    return None
+
+
 def collect_export_files() -> list[str]:
     """Danh sách đường dẫn tương đối (so với HOME) để đưa vào gói."""
     files: list[str] = []
@@ -268,6 +314,11 @@ def import_profile(path: str, log, install_missing: bool = False) -> int:
     if bad:
         log(f"✗ Gói chứa đường dẫn không an toàn ({len(bad)} mục, vd {bad[0]}) — HỦY khôi phục.")
         return 1
+    with tarfile.open(path, "r:gz") as tar:
+        limits_err = archive_over_limits(tar.getmembers())
+    if limits_err:
+        log(f"✗ Gói vượt giới hạn an toàn: {limits_err} — HỦY khôi phục.")
+        return 1
     backup_dir = os.path.join(HOME, ".local/share/bytwx-profile",
                               f"backup-{datetime.now():%Y%m%d-%H%M%S}")
     log(f"Sao lưu đích cũ vào: {backup_dir}")
@@ -283,9 +334,13 @@ def import_profile(path: str, log, install_missing: bool = False) -> int:
                     continue
                 dest = os.path.join(HOME, rel)
                 dest_dir = os.path.dirname(dest)
-                # nếu đích là symlink ra ngoài HOME thì bỏ qua
-                if os.path.islink(dest) and not os.path.realpath(dest).startswith(HOME):
+                # Chặn THOÁT VỀ NGOÀI HOME qua symlink: kiểm tra cả đích lẫn TẤT CẢ thư mục cha
+                # (vd ~/.config -> /mnt/external/config thì makedirs sẽ đi xuyên qua symlink đó)
+                if os.path.islink(dest) and not within_home(os.path.realpath(dest)):
                     log(f"  bỏ qua symlink ngoài home: {rel}")
+                    continue
+                if parents_escaped_home(dest):
+                    log(f"  bỏ qua thư mục cha là symlink ra ngoài home: {rel}")
                     continue
                 os.makedirs(dest_dir, exist_ok=True)
                 if os.path.lexists(dest):
@@ -300,12 +355,27 @@ def import_profile(path: str, log, install_missing: bool = False) -> int:
                         os.remove(dest)
                     os.symlink(target, dest)
                 elif m.isfile():
+                    if m.size > MAX_FILE_BYTES:
+                        log(f"  bỏ qua tệp quá lớn: {rel}")
+                        continue
                     fh = tar.extractfile(m)
                     if fh is None:
                         continue
                     with open(dest, "wb") as out:
-                        out.write(fh.read())
-                    os.chmod(dest, m.mode & 0o777 or 0o644)
+                        remaining = MAX_FILE_BYTES
+                        while True:
+                            chunk = fh.read(1024 * 1024)
+                            if not chunk:
+                                break
+                            remaining -= len(chunk)
+                            if remaining < 0:
+                                log(f"  bỏ qua tệp phình to bất thường: {rel}")
+                                out.close()
+                                os.remove(dest)
+                                break
+                            out.write(chunk)
+                    if os.path.lexists(dest):
+                        os.chmod(dest, m.mode & 0o777 or 0o644)
                 n += 1
         log(f"✓ Đã khôi phục {n} file cấu hình vào HOME.")
         # dotfiles
