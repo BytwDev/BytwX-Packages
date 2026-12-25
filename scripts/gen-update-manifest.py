@@ -48,7 +48,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--tag", required=True)
     ap.add_argument("--out", required=True)
-    ap.add_argument("--fixes", required=True)
+    ap.add_argument("--fixes", default="",
+                    help="releases/<tag>.fixes.json — TÙY CHỌN; thiếu => fixes=[] (manifest vẫn đủ packages[] cho bytwx-update)")
     ap.add_argument("--dest", required=True)
     ap.add_argument("--tools-sha", default="", help="commit SHA của BytwX-Tools đã đồng bộ (provenance)")
     args = ap.parse_args()
@@ -96,12 +97,20 @@ def main():
               file=sys.stderr)
         return 1
 
-    with open(args.fixes, encoding="utf-8") as fh:
-        fx_doc = json.load(fh)
-    raw_fixes = fx_doc.get("fixes")
-    if not isinstance(raw_fixes, list) or not raw_fixes:
-        print(f"[manifest][LỖI] {args.fixes} thiếu mảng fixes[]", file=sys.stderr)
-        return 1
+    fx_doc = {}
+    if args.fixes and os.path.isfile(args.fixes):
+        with open(args.fixes, encoding="utf-8") as fh:
+            fx_doc = json.load(fh)
+        raw_fixes = fx_doc.get("fixes")
+        if not isinstance(raw_fixes, list) or not raw_fixes:
+            print(f"[manifest][LỖI] {args.fixes} thiếu mảng fixes[]", file=sys.stderr)
+            return 1
+    else:
+        # Không có fixes.json (vd Release tăng gói mới không kèm bản vá): vẫn sinh
+        # manifest với fixes=[] — bytwx-update cần packages[] để so/ghi nhận cập nhật.
+        if args.fixes:
+            print(f"[manifest][LỖI] Không thấy file fixes: {args.fixes}", file=sys.stderr)
+            return 1
 
     def fix_key(fid):
         m = re.fullmatch(r"BX(\d{2})\.(\d{8})\.(\d{2})", fid)

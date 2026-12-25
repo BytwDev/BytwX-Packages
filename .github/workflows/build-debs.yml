@@ -269,22 +269,20 @@ jobs:
           minisign -Sm out/SHA256SUMS -p scripts/bytwx-minisign.pub -s "$RUNNER_TEMP/bytwx-minisign.key"
           rm -f "$RUNNER_TEMP/bytwx-minisign.key"
 
-      - name: Tạo update-manifest.json (dòng cập nhật lớn v0.1 — bản sửa lỗi BX0100x)
-        # Nếu có releases/<tag>.fixes.json: sinh manifest từ .deb vừa build + SHA256SUMS.
-        # Sai lệch (thiếu gói, thiếu checksum, trùng mã) => THOÁT 1, dừng Release.
+      - name: Tạo update-manifest.json (CHO MỌI tag — kênh update không cần build ISO lại)
+        # MỖI Release đều kèm update-manifest.json: packages[] (tên + version + sha256)
+        # để bytwx-update so sánh và cài vá qua deb — không phải build lại ISO.
+        # Có releases/<tag>.fixes.json (BX01.YYYYMMDD.NN) => kèm chi tiết bản vá;
+        # không có => fixes=[]. Sai lệch (thiếu checksum, trùng mã) => THOÁT 1.
         run: |
           set -euo pipefail
           TAG="${{ github.ref_name }}"
           FIXES="releases/${TAG}.fixes.json"
-          if [ -f "$FIXES" ]; then
-            TOOLS_SHA="$(git ls-remote https://github.com/BytwDev/BytwX-Tools.git HEAD | cut -f1)"
-            python3 scripts/gen-update-manifest.py --tag "$TAG" --out out \
-              --fixes "$FIXES" --dest out/update-manifest.json \
-              --tools-sha "$TOOLS_SHA"
-            cat out/update-manifest.json
-          else
-            echo "::notice::Không có $FIXES — Release này không kèm update-manifest.json."
-          fi
+          TOOLS_SHA="$(git ls-remote https://github.com/BytwDev/BytwX-Tools.git HEAD | cut -f1)"
+          python3 scripts/gen-update-manifest.py --tag "$TAG" --out out \
+            --fixes "$FIXES" --dest out/update-manifest.json \
+            --tools-sha "$TOOLS_SHA"
+          cat out/update-manifest.json
 
       - name: Đẩy lên GitHub Releases (kèm nội dung Release Notes)
         env:

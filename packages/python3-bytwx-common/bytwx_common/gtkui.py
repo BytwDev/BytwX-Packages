@@ -88,8 +88,10 @@ def load_css(extra_css: str = "") -> None:
         pass
 
 
-def make_toast(window, label, ms: int = 4500):
-    """Toast nổi ở đáy cửa sổ: gắn Gtk.Revealer và trả về hàm toast(msg)."""
+def build_toast(ms: int = 4500):
+    """Tạo (revealer, toast_fn) — CALLER tự gắn revealer vào Gtk.Overlay có sẵn của mình
+    bằng add_overlay(rev) (không bao giờ window.add() mù trên cửa sổ đã có con —
+    Gtk sẽ báo 'Can't add second child'). Cửa sổ cần bọc Gtk.Overlay như BytwX Center."""
     import gi
     gi.require_version("Gtk", "3.0")
     from gi.repository import GLib, Gtk
@@ -104,7 +106,6 @@ def make_toast(window, label, ms: int = 4500):
     lbl.get_style_context().add_class("bx-toast")
     rev.add(lbl)
     rev.set_reveal_child(False)
-    window.add(rev) if hasattr(window, "add") else None
 
     def toast(msg: str):
         lbl.set_text(msg)
