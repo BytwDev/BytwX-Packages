@@ -233,6 +233,9 @@ class Widgets(Gtk.Window):
         self.update_stats()
         self.connect("key-press-event", lambda _w, e: self._quit() if e.keyval == Gdk.KEY_Escape else False)
         self.connect("focus-out-event", self._quit)
+        # Alt+F4 / nút đóng của trình quản lý cửa sổ: dọn timer rồi thoát, không treo ngầm
+        self.connect("delete-event", self._quit)
+        self.connect("destroy", lambda *_a: (self._quit(), False)[1])
         GLib.timeout_add_seconds(4, self._tick)
         self._timer_id = GLib.timeout_add_seconds(4, self._tick)
         threading.Thread(target=self._weather_worker, daemon=True).start()

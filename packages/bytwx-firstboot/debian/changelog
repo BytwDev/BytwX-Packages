@@ -1,4 +1,5 @@
-bytwx-firstboot (0.4+bytwx2) bytwx; urgency=medium
+bytwx-firstboot (0.4.1+bytwx3) bytwx; urgency=medium
+  * Chu giao dien chuan hoa, giua man hinh; goi tat "Cai dat BytwX" khoi Desktop sau khi cai
 
   * Cap nhat file .desktop: ten tieng Viet, icon Fluent rieng
 

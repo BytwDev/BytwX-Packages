@@ -32,65 +32,96 @@ from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 CLAM_DB_DIR = "/var/lib/clamav"
 SECURITY_SYSCTL = "/etc/sysctl.d/99-bytwx-security.conf"
 
-# CSS tông tối đơn sắc (xám than – trắng) đồng bộ với BytwX Center
-APP_CSS = b"""
-window, dialog, notebook, notebook > stack {
-  background-color: #17181c;
-  color: #e6e6e6;
+# CSS cho cả Sáng (MẶC ĐỊNH) và Tối — đồng bộ bảng màu Fluent của BytwX Settings:
+#   Light: cửa sổ #f3f3f3 · thẻ #fbfbfb · viền rgba(0,0,0,.06) · chữ #1b1b1b ·
+#          phụ #5f5f5f · nhấn #0067c0
+#   Dark : cửa sổ #202020 · thẻ #2b2b2b · viền rgba(255,255,255,.07) · chữ #f3f3f3 ·
+#          phụ #b4b4b4 · nhấn #60cdff
+_CSS_LIGHT = {
+    "win": "#f3f3f3", "card": "#fbfbfb", "head": "#ececec",
+    "border": "rgba(0, 0, 0, 0.06)", "text": "#1b1b1b", "text2": "#5f5f5f",
+    "accent": "#0067c0", "accent_soft": "rgba(0, 103, 192, 0.10)",
+    "btn": "#f7f7f8", "btn_hover": "#efeff1", "btn_border": "rgba(0, 0, 0, 0.10)",
+    "log_bg": "#f6f6f7", "disabled": "#a5a5a8",
 }
-notebook > header {
-  background-color: #111216;
-  border-bottom: 1px solid #2b2d34;
+_CSS_DARK = {
+    "win": "#202020", "card": "#2b2b2b", "head": "#1b1b1b",
+    "border": "rgba(255, 255, 255, 0.07)", "text": "#f3f3f3", "text2": "#b4b4b4",
+    "accent": "#60cdff", "accent_soft": "rgba(96, 205, 255, 0.12)",
+    "btn": "#333333", "btn_hover": "#3a3a3a", "btn_border": "rgba(255, 255, 255, 0.10)",
+    "log_bg": "#242424", "disabled": "#6e6e6e",
 }
-notebook > header tab {
-  color: #a8abb3;
-  padding: 7px 14px;
+_CSS_TMPL = """
+window, dialog, notebook, notebook > stack {{
+  background-color: {win};
+  color: {text};
+}}
+notebook > header {{
+  background-color: {head};
+  border-bottom: 1px solid {border};
+}}
+notebook > header tab {{
+  color: {text2};
+  padding: 7px 16px;
   border: none;
-}
-notebook > header tab:checked {
-  color: #ffffff;
-  box-shadow: inset 0 -2px 0 #e6e6e6;
-}
-button {
+}}
+notebook > header tab:checked {{
+  color: {text};
+  box-shadow: inset 0 -2px 0 {accent};
+}}
+label {{ color: {text}; }}
+label.dim {{ color: {text2}; font-size: 92%; }}
+label.bx-title {{ font-size: 125%; font-weight: bold; }}
+label.bx-score {{ color: {accent}; }}
+button {{
   background-image: none;
-  background-color: #24262c;
-  color: #e6e6e6;
-  border: 1px solid #3a3d46;
+  background-color: {btn};
+  color: {text};
+  border: 1px solid {btn_border};
   border-radius: 6px;
   padding: 5px 12px;
   box-shadow: none;
   text-shadow: none;
-}
-button:hover { background-color: #2f323a; border-color: #5a5e69; }
-button:active, button:checked { background-color: #3a3d46; }
-button:disabled { color: #6b6e76; background-color: #1d1f23; }
-label { color: #e6e6e6; }
-.card {
-  background-color: #1e2026;
-  border: 1px solid #2f323a;
+}}
+button:hover {{ background-color: {btn_hover}; border-color: {accent}; }}
+button:active, button:checked {{ background-color: {accent_soft}; }}
+button:disabled {{ color: {disabled}; background-color: {win}; }}
+button.suggested-action {{
+  background-color: {accent};
+  border-color: {accent};
+  color: #ffffff;
+  font-weight: bold;
+}}
+button.suggested-action:hover {{ opacity: 0.92; }}
+button.suggested-action:disabled {{ background-color: {btn}; color: {disabled}; }}
+.card {{
+  background-color: {card};
+  border: 1px solid {border};
   border-radius: 10px;
-  padding: 10px;
-}
-textview, textview text {
-  background-color: #101115;
-  color: #d7d9de;
-  caret-color: #ffffff;
-}
-scrolledwindow { border: 1px solid #2b2d34; border-radius: 4px; }
-checkbutton { color: #e6e6e6; }
+  padding: 12px;
+}}
+expander title label, expander label {{ color: {text2}; }}
+textview, textview text {{
+  background-color: {log_bg};
+  color: {text};
+  caret-color: {text};
+}}
+scrolledwindow {{ border: 1px solid {border}; border-radius: 6px; }}
+checkbutton {{ color: {text}; }}
+separator {{ background-color: {border}; }}
 """
 
 
 def apply_css():
+    """Nạp CSS Sáng (mặc định) hoặc Tối theo theme hệ thống — luôn nạp 1 trong 2."""
     try:
-        theme = Gtk.Settings.get_default().get_property("gtk-theme-name") or ""
-        if "light" in theme.lower():
-            return  # theme sáng (Fluent-Light) tự lo — không nạp CSS tối
+        theme = (Gtk.Settings.get_default().get_property("gtk-theme-name") or "").lower()
     except Exception:
-        pass
+        theme = ""
+    palette = _CSS_DARK if "dark" in theme else _CSS_LIGHT
     try:
         provider = Gtk.CssProvider()
-        provider.load_from_data(APP_CSS)
+        provider.load_from_data(_CSS_TMPL.format(**palette).encode("utf-8"))
         screen = Gdk.Screen.get_default()
         if screen is not None:
             Gtk.StyleContext.add_provider_for_screen(
@@ -534,8 +565,35 @@ class SecurityApp(Gtk.Window):
         self.updating_db = False
         self.found_paths: list[str] = []
 
+        # Thẻ đầu trang: icon khiên (bộ Win11/Fluent) + trạng thái tổng quan + DB virus
+        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        header.get_style_context().add_class("card")
+        header.set_margin_top(10)
+        header.set_margin_start(10)
+        header.set_margin_end(10)
+        self.hdr_icon = Gtk.Image.new_from_icon_name("security-high", Gtk.IconSize.DIALOG)
+        header.pack_start(self.hdr_icon, False, False, 0)
+        hv = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        self.hdr_title = Gtk.Label(xalign=0)
+        self.hdr_title.get_style_context().add_class("bx-title")
+        self.hdr_sub = Gtk.Label(xalign=0)
+        self.hdr_sub.get_style_context().add_class("dim")
+        hv.pack_start(self.hdr_title, False, False, 0)
+        hv.pack_start(self.hdr_sub, False, False, 0)
+        header.pack_start(hv, True, True, 0)
+        self.btn_db = Gtk.Button(label="Cập nhật DB virus")
+        self.btn_db.get_style_context().add_class("suggested-action")
+        self.btn_db.connect("clicked", self._on_button)
+        header.pack_start(self.btn_db, False, False, 0)
+
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        root.pack_start(header, False, False, 0)
         notebook = Gtk.Notebook()
-        self.add(notebook)
+        notebook.set_margin_start(10)
+        notebook.set_margin_end(10)
+        notebook.set_margin_bottom(10)
+        root.pack_start(notebook, True, True, 0)
+        self.add(root)
         notebook.append_page(self._make_scan_tab(), Gtk.Label(label="Quét virus"))
         notebook.append_page(self._make_quarantine_tab(), Gtk.Label(label="Cách ly"))
         notebook.append_page(self._make_firewall_tab(), Gtk.Label(label="Tường lửa"))
@@ -543,6 +601,24 @@ class SecurityApp(Gtk.Window):
         notebook.append_page(self._make_audit_tab(), Gtk.Label(label="Kiểm tra"))
         self.connect("destroy", Gtk.main_quit)
         self.show_all()
+        self._refresh_header()
+
+    def _refresh_header(self):
+        """Trạng thái tổng quan trên thẻ đầu trang + thời điểm cập nhật DB virus."""
+        ufw_on = service_active("ufw")
+        clam_ok = clamav_installed() and bool(glob.glob(os.path.join(CLAM_DB_DIR, "*.cv[dd]")))
+        if ufw_on and clam_ok:
+            self.hdr_title.set_text("Bảo vệ tổng quan: Đang hoạt động")
+        elif ufw_on or clam_ok:
+            self.hdr_title.set_text("Bảo vệ tổng quan: Cần bổ sung")
+        else:
+            self.hdr_title.set_text("Bảo vệ tổng quan: Chưa bật")
+        if not clamav_installed():
+            self.hdr_sub.set_text("Chưa cài bộ quét ClamAV")
+        elif clam_ok:
+            self.hdr_sub.set_text("Cơ sở dữ liệu virus cập nhật: " + db_updated_at())
+        else:
+            self.hdr_sub.set_text("Cơ sở dữ liệu virus chưa có — bấm “Cập nhật DB virus”")
 
     # ---------- Tab 1: Quét virus ----------
 
@@ -552,78 +628,81 @@ class SecurityApp(Gtk.Window):
 
         status_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
         self.lbl_engine = Gtk.Label(xalign=0)
-        self.lbl_db = Gtk.Label(xalign=0)
         self.lbl_realtime = Gtk.Label(xalign=0)
-        for lbl in (self.lbl_engine, self.lbl_db, self.lbl_realtime):
+        for lbl in (self.lbl_engine, self.lbl_realtime):
             status_box.pack_start(lbl, True, True, 0)
         box.pack_start(status_box, False, False, 0)
 
+        # Hàng nút chính: quét — nút Quét nhanh nổi bật bằng màu nhấn
         row_btn = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         self.btn_quick = Gtk.Button(label="Quét nhanh")
+        self.btn_quick.get_style_context().add_class("suggested-action")
         self.btn_full = Gtk.Button(label="Quét toàn bộ")
         self.btn_custom = Gtk.Button(label="Chọn thư mục…")
-        self.btn_toggle_rt = Gtk.Button(label="Bật real-time (/home)")
-        self.btn_quarantine = Gtk.Button(label="Cách ly file nhiễm")
         self.btn_cancel = Gtk.Button(label="Dừng quét")
         self.btn_cancel.set_sensitive(False)
-        self.btn_quarantine.set_sensitive(False)
-        for b in (self.btn_quick, self.btn_full, self.btn_custom,
-                  self.btn_toggle_rt, self.btn_quarantine, self.btn_cancel):
+        for b in (self.btn_quick, self.btn_full, self.btn_custom, self.btn_cancel):
             row_btn.pack_start(b, False, False, 0)
             b.connect("clicked", self._on_button)
         box.pack_start(row_btn, False, False, 0)
 
-        # Hàng 2: cập nhật DB virus lần đầu + quét nhanh Downloads / USB
+        # Hàng thao tác thường ngày: theo dõi thời gian thực + quét mục hay dùng
         row_extra = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        self.btn_db = Gtk.Button(label="Cập nhật DB virus (freshclam)")
-        self.btn_db.connect("clicked", self._on_button)
-        self.btn_downloads = Gtk.Button(label="Quét Downloads")
+        self.btn_toggle_rt = Gtk.Button(label="Bật theo dõi thời gian thực")
+        self.btn_toggle_rt.connect("clicked", self._on_button)
+        self.btn_quarantine = Gtk.Button(label="Cách ly file nhiễm")
+        self.btn_quarantine.set_sensitive(False)
+        self.btn_quarantine.connect("clicked", self._on_button)
+        self.btn_downloads = Gtk.Button(label="Quét Tải về")
         self.btn_downloads.connect("clicked", self._on_button)
         self.btn_usb = Gtk.Button(label="Quét USB")
         self.btn_usb.connect("clicked", self._on_button)
-        for b in (self.btn_db, self.btn_downloads, self.btn_usb):
+        for b in (self.btn_toggle_rt, self.btn_quarantine,
+                  self.btn_downloads, self.btn_usb):
             row_extra.pack_start(b, False, False, 0)
         box.pack_start(row_extra, False, False, 0)
 
         self.chk_schedule = Gtk.CheckButton(
-            label="Quét /home tự động hằng tuần (Chủ nhật 03:00)")
+            label="Quét thư mục cá nhân tự động hằng tuần")
         self.chk_schedule.set_active(service_enabled(TIMER_UNIT))
         self.chk_schedule.connect("toggled", self._on_schedule_toggled)
         box.pack_start(self.chk_schedule, False, False, 0)
 
         self.lbl_progress = Gtk.Label(xalign=0, label="Sẵn sàng.")
+        self.lbl_progress.get_style_context().add_class("dim")
         box.pack_start(self.lbl_progress, False, False, 0)
 
+        # Nhật ký nằm trong Expander — mặc định thu gọn để màn hình gọn sạch
+        self.exp_log = Gtk.Expander(label="Xem chi tiết nhật ký")
         scroll = Gtk.ScrolledWindow()
         scroll.set_vexpand(True)
+        scroll.set_min_content_height(220)
         self.txt_log = Gtk.TextView(editable=False, wrap_mode=Gtk.WrapMode.WORD_CHAR)
         self.txt_log.set_monospace(True)
         scroll.add(self.txt_log)
-        box.pack_start(scroll, True, True, 0)
+        self.exp_log.add(scroll)
+        self.exp_log.set_expanded(False)
+        box.pack_start(self.exp_log, True, True, 0)
 
         self._refresh_scan_status()
         return box
 
     def _refresh_scan_status(self):
         if clamav_installed():
-            self.lbl_engine.set_text("Engine: ClamAV ✓ đã cài")
-            has_db = bool(glob.glob(os.path.join(CLAM_DB_DIR, "*.cv[dd]")))
-            if has_db:
-                self.lbl_db.set_text(f"DB virus cập nhật: {db_updated_at()}")
-            else:
-                self.lbl_db.set_text("DB virus: ✗ CHƯA CÓ — bấm 'Cập nhật DB virus' lần đầu")
+            self.lbl_engine.set_text("Bộ quét: ClamAV đã cài")
         else:
-            self.lbl_engine.set_text("Engine: ✗ chưa cài (cần gói 'clamav')")
-            self.lbl_db.set_text("DB virus: —")
+            self.lbl_engine.set_text("Bộ quét: chưa cài")
         if hasattr(self, "btn_db"):
             self.btn_db.set_sensitive(not self.updating_db and clamav_installed())
         rt = onaccess_enabled()
         self.lbl_realtime.set_text(
-            "Real-time: ĐANG BẬT (chỉ /home — chỉ PHÁT HIỆN, không chặn file)"
+            "Theo dõi thời gian thực: Đang bật (chỉ phát hiện, không chặn)"
             if rt else
-            "Real-time: ĐANG TẮT (mặc định — quét khi yêu cầu + tự quét USB)")
-        self.btn_toggle_rt.set_label("Tắt real-time" if rt else "Bật real-time (/home)")
+            "Theo dõi thời gian thực: Đang tắt (quét khi yêu cầu + tự quét USB)")
+        self.btn_toggle_rt.set_label("Tắt theo dõi thời gian thực" if rt
+                                     else "Bật theo dõi thời gian thực")
         self.chk_schedule.set_active(service_enabled(TIMER_UNIT))
+        self._refresh_header()
 
     def _append_log(self, text: str):
         buf = self.txt_log.get_buffer()
@@ -663,12 +742,12 @@ class SecurityApp(Gtk.Window):
                 self.lbl_progress.set_text("Đã yêu cầu dừng…")
         elif label.startswith("Cập nhật DB virus"):
             self._update_clam_db()
-        elif label == "Quét Downloads":
+        elif label == "Quét Tải về":
             dl = os.path.expanduser("~/Downloads")
             if os.path.isdir(dl):
                 self._start_scan([dl])
             else:
-                self._append_log("\n[!] Không có thư mục ~/Downloads.\n")
+                self._append_log("\n[!] Không có thư mục Tải về.\n")
         elif label == "Quét USB":
             mounts = usb_mounts()
             if mounts:
@@ -1108,6 +1187,7 @@ class SecurityApp(Gtk.Window):
         score_card.get_style_context().add_class("card")
         srow = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
         self.lbl_score_big = Gtk.Label(xalign=0)
+        self.lbl_score_big.get_style_context().add_class("bx-score")
         self.lbl_score_big.set_markup("<span font='20pt' weight='bold'>–</span>")
         srow.pack_start(self.lbl_score_big, False, False, 0)
         self.lbl_score_txt = Gtk.Label(xalign=0)
@@ -1150,7 +1230,9 @@ class SecurityApp(Gtk.Window):
         row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         self.btn_audit = Gtk.Button(label="Chạy chẩn đoán bảo mật")
         self.btn_audit.connect("clicked", lambda _b: self._refresh_audit())
-        self.btn_quickfix = Gtk.Button(label="Khắc phục nhanh (bật UFW + sysctl)")
+        self.btn_quickfix = Gtk.Button(label="Khắc phục nhanh")
+        self.btn_quickfix.get_style_context().add_class("suggested-action")
+        self.btn_quickfix.set_tooltip_text("Bật tường lửa UFW + áp dụng tinh chỉnh bảo mật hệ thống")
         self.btn_quickfix.connect("clicked", lambda _b: self._quick_fix())
         row.pack_start(self.btn_audit, False, False, 0)
         row.pack_start(self.btn_quickfix, False, False, 0)

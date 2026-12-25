@@ -93,7 +93,7 @@ class WelcomeApp(Gtk.Window):
         t.get_style_context().add_class("hero-title")
         hbox.pack_start(t, False, False, 0)
         s = Gtk.Label(xalign=0, label=(
-            f"{pretty} · Linux Mint 27 “Adrien” XFCE remaster · giao diện Fluent tối kiểu Windows 11. "
+            f"{pretty} · BytwX 0.2.1 · giao diện Fluent kiểu Windows 11. "
             "Chọn một thẻ bên dưới để bắt đầu — mọi thứ đều chỉnh lại được sau."))
         s.set_line_wrap(True)
         s.set_max_width_chars(95)
@@ -135,7 +135,7 @@ class WelcomeApp(Gtk.Window):
                    "Mặc định: Fluent Dark + icon Fluent-dark + con trỏ BytwX + taskbar đáy 44px kiểu Windows 11. "
                    "Đổi bố cục hoặc 3 preset hiệu ứng (Nhẹ / Mượt / Kính mờ) bất cứ lúc nào.",
                    [("Win11 (mặc định)", ["bytwx-layout", "win11"], False),
-                    ("Truyền thống (Mint)", ["bytwx-layout", "traditional"], False),
+                    ("Truyền thống (thanh trên cùng)", ["bytwx-layout", "traditional"], False),
                     ("Hiệu ứng Mượt (picom)", ["bytwx-effects", "smooth"], False),
                     ("Hiệu ứng Kính mờ (blur)", ["bytwx-effects", "blur"], False),
                     ("Hiệu ứng Nhẹ (VM/FPS)", ["bytwx-effects", "light"], False),

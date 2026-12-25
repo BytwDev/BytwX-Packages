@@ -1,4 +1,5 @@
-mintwelcome (2.6.4+bytwx4) bytwx; urgency=medium
+mintwelcome (2.6.4+bytwx5) bytwx; urgency=medium
+  * Quet sach chu "Linux Mint"/"Mint 21.1" trong UI + .ui + .desktop
 
   * wrapper /usr/bin/mintwelcome: chuyen xuong dong CRLF -> LF
     (shellcheck SC1017, file vi duoc check out tren Windows)

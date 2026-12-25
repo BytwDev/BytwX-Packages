@@ -225,6 +225,10 @@ def show_chooser():
     outer.pack_start(row, False, False, 0)
     win.add(outer)
     win.connect("key-press-event", lambda _w, e: (close_chooser(win), True)[1] if e.keyval == Gdk.KEY_Escape else False)
+    # Alt+F4 / nút đóng WM: hủy delete-event mặc định, dọn qua close_chooser (destroy + thoát);
+    # mỗi trường hợp khác (win.destroy() trong go/focus-out) thì destroy tự đảm bảo thoát vòng lặp
+    win.connect("delete-event", lambda _w, _e: (close_chooser(win), True)[1])
+    win.connect("destroy", Gtk.main_quit)
     win.show_all()
     return win
 

@@ -1,4 +1,5 @@
-bytwx-security (0.6.1+bytwx4) bytwx; urgency=medium
+bytwx-security (0.6.2+bytwx5) bytwx; urgency=medium
+  * Giao dien moi: CSS Sang/Toi dong bo Fluent, header card + nut accent, log thu gon Expander
 
   * bytwx-usb-scan: duyet /run/user bang glob thay vi ls output
     (shellcheck SC2045 — CI do, dong bo tu BytwX-Tools)

@@ -10,6 +10,7 @@
 # Mọi bước đều CÓ THỂ BỎ QUA; mục nào đã có sẵn (đã cài/đã bật) thì tự động bỏ qua, không cài lại.
 # ISO vẫn gọn — mục nặng (gói việc làm, ClamAV DB) chỉ tải khi người dùng tích chọn.
 # Chạy tay: bytwx-firstboot --force
+import glob
 import os
 import shutil
 import subprocess
@@ -268,10 +269,35 @@ def run_user(cmd: list[str], log) -> int:
         return 1
 
 
+def cleanup_installer_shortcut() -> None:
+    """Máy ĐÃ CÀI (không live): gỡ lối tắt “Cài đặt BytwX” khỏi Desktop mọi user + skel.
+    Live ISO vẫn giữ lối tắt này để cài lên ổ — chỉ dọn khi boot bình thường sau khi cài."""
+    try:
+        if is_live_session():
+            return
+        targets = [os.path.expanduser("~/Desktop/cai-dat-bytwx.desktop"),
+                   "/etc/skel/Desktop/cai-dat-bytwx.desktop"]
+        for home in glob.glob("/home/*"):
+            targets.append(os.path.join(home, "Desktop", "cai-dat-bytwx.desktop"))
+        removed = 0
+        for t in targets:
+            if os.path.isfile(t):
+                try:
+                    os.remove(t)
+                    removed += 1
+                except OSError:
+                    pass
+        if removed:
+            print(f"[bytwx-firstboot] Đã gỡ {removed} lối tắt “Cài đặt BytwX” sau khi cài xong.")
+    except Exception as exc:  # noqa: BLE001
+        print(f"[bytwx-firstboot] Không dọn được lối tắt cài đặt: {exc}", file=sys.stderr)
+
+
 def main() -> int:
     force = "--force" in sys.argv[1:]
     if not force and is_live_session():
         return 0
+    cleanup_installer_shortcut()
     if not force and os.path.exists(MARKER):
         return 0
 
@@ -295,6 +321,7 @@ def main() -> int:
         def __init__(self):
             super().__init__(title="Chào mừng đến với BytwX — Thiết lập ban đầu")
             self.set_default_size(840, 640)
+            self.set_position(Gtk.WindowPosition.CENTER)  # hiện ngay giữa màn hình lần đầu
             self.set_border_width(16)
             self.step = 0
             self.running = False
@@ -468,7 +495,7 @@ def main() -> int:
             row.pack_start(Gtk.Label(label="Bố cục taskbar:"), False, False, 0)
             self.cb_layout = Gtk.ComboBoxText()
             self.cb_layout.append("win11", "Windows 11 — taskbar đáy, icon ghim + tasklist gọn (mặc định)")
-            self.cb_layout.append("traditional", "Truyền thống — panel trên cùng kiểu Linux Mint XFCE")
+            self.cb_layout.append("traditional", "Truyền thống — thanh tác vụ trên cùng")
             self.cb_layout.append("docklike", "Docklike — giống Win11, dùng docklike nếu đã cài")
             self.cb_layout.set_active_id("win11")
             row.pack_start(self.cb_layout, True, True, 0)

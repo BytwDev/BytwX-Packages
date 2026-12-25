@@ -1,4 +1,5 @@
-bytwx-extras (1.0.1+bytwx6) bytwx; urgency=medium
+bytwx-extras (1.0.1+bytwx7) bytwx; urgency=medium
+  * bytwx-snap/bytwx-widgets: destroy + delete-event (Alt+F4 khong treo tien trinh)
 
   * bytwx-focus.desktop: doi Icon=appointment-soon (khong co trong bo Win11)
     sang Icon=appointment-new (da kiem chung ton tai trong Win11-icon-theme)
