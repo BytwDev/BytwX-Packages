@@ -118,6 +118,13 @@ while IFS= read -r -d '' src_abs; do
   sync_file "bytwx-extras/$rel" "$dst" "$mode"
 done < <(find "$TOOLS_DIR/bytwx-extras" -type f -print0 | sort -z)
 
+# --- bytwx-common: thư viện dùng chung (toàn bộ bytwx_common/*.py trừ README.md) ---
+[ -d "$TOOLS_DIR/bytwx-common/bytwx_common" ] || { echo "[sync][LỖI] Thiếu Tools/bytwx-common/bytwx_common" >&2; exit 2; }
+while IFS= read -r -d '' src_abs; do
+  rel="${src_abs#"$TOOLS_DIR/bytwx-common/"}"
+  sync_file "bytwx-common/$rel" "packages/python3-bytwx-common/$rel"
+done < <(find "$TOOLS_DIR/bytwx-common" \( -name '__pycache__' -o -name '*.pyc' \) -prune -o -type f ! -name 'README.md' -print0)
+
 # --- mintwelcome: toàn bộ etc/ + usr/ (trừ README.md và .git) ---
 [ -d "$TOOLS_DIR/mintwelcome" ] || { echo "[sync][LỖI] Thiếu thư mục Tools/mintwelcome" >&2; exit 2; }
 while IFS= read -r -d '' src_abs; do

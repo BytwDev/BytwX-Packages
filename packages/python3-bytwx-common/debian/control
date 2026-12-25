@@ -1,0 +1,16 @@
+Source: python3-bytwx-common
+Section: utils
+Priority: optional
+Maintainer: Bytw <duonghoangkkirru138dz@gmail.com>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.6.2
+Homepage: https://github.com/BytwDev/BytwX-Tools
+
+Package: python3-bytwx-common
+Architecture: all
+Depends: ${misc:Depends}, python3
+Recommends: libnotify-bin
+Description: Thu vien dung chung cho cac ung dung BytwX
+ Chay tien trinh an toan (argv, timeout that + killpg), kiem tra service systemd,
+ ghi log tu dong redact gia tri nhy cam, thong bao desktop, chuoi vi/en va CSS
+ Sang/Toi dung chung (Fluent). Cac ung dung BytwX phu thuoc mot chieu vao thu vien nay.

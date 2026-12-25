@@ -1,0 +1,6 @@
+#!/usr/bin/make -f
+# language: make · file: python3-bytwx-common/debian/rules
+# Thư viện thuần Python cài thẳng qua debian/install (không pybuild — không setup.py).
+
+%:
+	dh $@

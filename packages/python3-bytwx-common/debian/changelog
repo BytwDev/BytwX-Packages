@@ -1,0 +1,6 @@
+python3-bytwx-common (0.1.0+bytwx1) bytwx; urgency=medium
+
+  * Phien ban dau: proc (argv + timeout that), systemd (wait_active), log (redact),
+    notify (session bus cho root), i18n vi/en, gtkui (CSS Fluent Sang/Toi + toast)
+
+ -- Bytw <duonghoangkkirru138dz@gmail.com>  Fri, 26 Dec 2026 10:00:00 +0700
