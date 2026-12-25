@@ -106,11 +106,9 @@ def main():
             print(f"[manifest][LỖI] {args.fixes} thiếu mảng fixes[]", file=sys.stderr)
             return 1
     else:
-        # Không có fixes.json (vd Release tăng gói mới không kèm bản vá): vẫn sinh
+        # Không có fixes.json (Release tăng gói mới không kèm bản vá): vẫn sinh
         # manifest với fixes=[] — bytwx-update cần packages[] để so/ghi nhận cập nhật.
-        if args.fixes:
-            print(f"[manifest][LỖI] Không thấy file fixes: {args.fixes}", file=sys.stderr)
-            return 1
+        print("[manifest] Không có fixes.json — sinh manifest với fixes=[]", file=sys.stderr)
 
     def fix_key(fid):
         m = re.fullmatch(r"BX(\d{2})\.(\d{8})\.(\d{2})", fid)

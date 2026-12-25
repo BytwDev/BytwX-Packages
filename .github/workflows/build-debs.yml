@@ -277,11 +277,12 @@ jobs:
         run: |
           set -euo pipefail
           TAG="${{ github.ref_name }}"
-          FIXES="releases/${TAG}.fixes.json"
           TOOLS_SHA="$(git ls-remote https://github.com/BytwDev/BytwX-Tools.git HEAD | cut -f1)"
-          python3 scripts/gen-update-manifest.py --tag "$TAG" --out out \
-            --fixes "$FIXES" --dest out/update-manifest.json \
-            --tools-sha "$TOOLS_SHA"
+          MANIFEST_ARGS=(--tag "$TAG" --out out --dest out/update-manifest.json --tools-sha "$TOOLS_SHA")
+          if [ -f "releases/${TAG}.fixes.json" ]; then
+            MANIFEST_ARGS+=(--fixes "releases/${TAG}.fixes.json")
+          fi
+          python3 scripts/gen-update-manifest.py "${MANIFEST_ARGS[@]}"
           cat out/update-manifest.json
 
       - name: Đẩy lên GitHub Releases (kèm nội dung Release Notes)
