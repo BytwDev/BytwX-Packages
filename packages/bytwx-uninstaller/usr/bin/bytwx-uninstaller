@@ -435,13 +435,24 @@ class UninstallApp(Gtk.Window):
         def worker():
             def say(t):
                 GLib.idle_add(self.lbl_state.set_text, t)
+            steps: list = []   # trạng thái từng bước (tên, mã thoát) — khởi tạo TRƯỚC mọi nhánh
             if apt_pkgs:
-                say(f"Đang gỡ {len(apt_pkgs)} gói APT (purge)…")
-                sh(["pkexec", "bash", "-c",
-                    "DEBIAN_FRONTEND=noninteractive apt-get purge -y " + " ".join(apt_pkgs)], timeout=1800)
-                if do_auto:
-                    sh(["pkexec", "bash", "-c",
-                        "DEBIAN_FRONTEND=noninteractive apt-get autoremove -y --purge"], timeout=1800)
+                # chỉ nhận tên gói hợp lệ — chặn chèn lệnh qua danh sách gói
+                bad = [p for p in apt_pkgs if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.+~:-]*", p)]
+                if bad:
+                    steps.append(("APT purge", 1))
+                else:
+                    say(f"Đang gỡ {len(apt_pkgs)} gói APT (purge)…")
+                    rc, _o = sh(["pkexec", "bash", "-c",
+                                 "DEBIAN_FRONTEND=noninteractive apt-get purge -y " + " ".join(apt_pkgs)],
+                                timeout=1800)
+                    steps.append((f"APT purge ({len(apt_pkgs)} gói)", rc))
+                    if do_auto:
+                        say("Dọn gói phụ thuộc không còn dùng (autoremove)…")
+                        rc, _o = sh(["pkexec", "bash", "-c",
+                                     "DEBIAN_FRONTEND=noninteractive apt-get autoremove -y --purge"],
+                                    timeout=1800)
+                        steps.append(("APT autoremove", rc))
             if do_data and data_dirs:
                 say("Đang dọn cấu hình/cache còn sót…")
                 failed = 0

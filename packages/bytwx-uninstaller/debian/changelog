@@ -1,4 +1,5 @@
-bytwx-uninstaller (1.0.2+bytwx3) bytwx; urgency=medium
+bytwx-uninstaller (1.0.2+bytwx4) bytwx; urgency=medium
+  * Fix runtime: khoi tao steps truoc moi nhanh + luu rc APT purge/autoremove vao tong ket
   * Bao ket qua tung buoc (purge/autoremove/data/flatpak), validate ten goi
 
   * Cap nhat file .desktop: ten tieng Viet, icon Fluent rieng

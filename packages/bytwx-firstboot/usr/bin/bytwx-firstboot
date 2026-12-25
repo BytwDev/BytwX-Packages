@@ -690,13 +690,19 @@ def main() -> int:
                     GLib.idle_add(fn, *a)
 
                 ui(self.append, "=== BytwX First Boot 0.4 ===\n")
+                # Trạng thái từng bước — KHÔNG báo "Hoàn tất" khi có bước thất bại
+                failures: list = []
                 if root_needed:
                     rc = run_root(script, lambda line: ui(self.append, line))
                     ui(self.append, f"\n[mã thoát phần root: {rc}]\n")
+                    if rc != 0:
+                        failures.append(("Thiết lập hệ thống", rc))
                 # Bước 3 (quyền người dùng): bố cục taskbar + preset hiệu ứng
                 ui(self.append, "\n== [3] Áp bố cục taskbar...\n")
                 rc_l = run_user(["bytwx-layout", sel.get("layout") or "win11"], lambda t: ui(self.append, t))
                 ui(self.append, f"[mã thoát bytwx-layout: {rc_l}]\n")
+                if rc_l != 0:
+                    failures.append(("Bố cục taskbar", rc_l))
                 # Chọn preset hiệu ứng: auto = máy ảo -> light, máy thật -> smooth
                 fx = sel.get("effects") or "auto"
                 if fx == "auto":
@@ -719,19 +725,34 @@ def main() -> int:
                 ui(self.append, f"[mã thoát bytwx-effects: {rc_e}]\n")
                 if rc_e != 0:
                     ui(self.append, "  (bytwx-effects báo lỗi — giữ compositor xfwm4, máy vẫn dùng bình thường.)\n")
-                try:
-                    mark_done()
-                except Exception:  # noqa: BLE001
-                    pass
-                ui(self.done)
+                    failures.append((f"Hiệu ứng {fx}", rc_e))
+                if failures:
+                    # CÓ BƯỚC THẤT BẠI: không mark_done() — wizard sẽ chạy lại lần boot sau,
+                    # tổng kết liệt kê rõ bước lỗi để người dùng biết cần thử lại phần nào.
+                    detail = ", ".join(f"{n} (mã {rc})" for n, rc in failures)
+                    ui(self.append, f"\n[!] MỘT SỐ BƯỚC CHƯA XONG: {detail}\n")
+                    ui(self.append, "    Chạy lại: 'bytwx-firstboot --force' hoặc lần boot sau sẽ được nhắc lại.\n")
+                    GLib.idle_add(self.done, failures)
+                else:
+                    try:
+                        mark_done()
+                    except Exception:  # noqa: BLE001
+                        pass
+                    ui(self.done, None)
 
             threading.Thread(target=worker, daemon=True).start()
 
-        def done(self):
+        def done(self, failures=None):
             self.running = False
-            self.lbl_msg.set_text("✓ Hoàn tất — bạn có thể đóng cửa sổ này. "
-                                  "Nếu chọn tiếng Việt bộ gõ hoặc đổi bố cục, hãy đăng xuất/đăng nhập lại một lần.")
-            self.btn_next.set_label("Đóng")
+            if failures:
+                detail = ", ".join(n for n, _rc in failures)
+                self.lbl_msg.set_text("⚠ Hoàn tất MỘT PHẦN — chưa xong: " + detail +
+                                      ". Xem Chi tiết; chạy lại 'bytwx-firstboot --force' khi sẵn sàng.")
+                self.btn_next.set_label("Đóng")
+            else:
+                self.lbl_msg.set_text("✓ Hoàn tất — bạn có thể đóng cửa sổ này. "
+                                      "Nếu chọn tiếng Việt bộ gõ hoặc đổi bố cục, hãy đăng xuất/đăng nhập lại một lần.")
+                self.btn_next.set_label("Đóng")
             lbl = self.lbl_msg.get_style_context()
             lbl.add_class("dim")
             try:

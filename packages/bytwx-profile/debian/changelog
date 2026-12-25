@@ -1,4 +1,5 @@
-bytwx-profile (1.0.1+bytwx3) bytwx; urgency=medium
+bytwx-profile (1.0.2+bytwx4) bytwx; urgency=medium
+  * Xac minh SHA256 manifest khi khoi phuc (sai => loai bo file); script cai app sinh qua helper Python argv (khong noi suy shell); tach EXPORT_MAX_FILE_BYTES khoi import
   * Khoi phuc: chan symlink thu muc cha (commonpath), gioi han tar-bomb (20000 file/2GB/512MB), doc chunk
 
   * Cap nhat file .desktop: ten tieng Viet, icon Fluent rieng

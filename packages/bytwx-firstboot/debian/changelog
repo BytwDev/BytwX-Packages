@@ -1,4 +1,5 @@
-bytwx-firstboot (0.4.1+bytwx4) bytwx; urgency=medium
+bytwx-firstboot (0.4.1+bytwx5) bytwx; urgency=medium
+  * Tong ket trung thuc: liet ke buoc that bai, khong mark_done khi co loi (chay lai lan boot sau)
   * run_root timeout that (reader thread + killpg)
   * Chu giao dien chuan hoa, giua man hinh; goi tat "Cai dat BytwX" khoi Desktop sau khi cai
 
