@@ -17,16 +17,23 @@ BytwX-Packages/
 ## Quy trình
 
 ```bash
-# 1. Đồng bộ mã nguồn (cần clone BytwX-Tools cạnh bên)
+# 1. Đồng bộ mã nguồn (cần clone BytwX-Tools cạnh bên) — lệch là CI đỏ
 bash scripts/sync-from-tools.sh ../BytwX-Tools
 
 # 2. Tăng version trong packages/<tên-gói>/debian/changelog
 
-# 3. Commit, rồi đẩy tag để phát hành
-git tag -f v0.1 && git push -f origin refs/tags/v0.1
+# 3. Viết releases/<tag>.md (bắt buộc — thiếu là CI dừng), commit, rồi đẩy tag MỚI
+git tag v0.9.3 && git push origin v0.9.3
 ```
 
 CI tự phát hiện gói có thay đổi → `dpkg-buildpackage -us -uc --no-sign` → `.deb` lên Artifact. Đẩy tag `v*` để gắn `.deb` vào Release. Tools sửa mà chưa đồng bộ thì build đỏ ngay.
+
+## Quyền & tính bất biến
+
+- Quyền CI theo nguyên tắc ít đặc quyền: workflow mặc định `contents: read`, chỉ job
+  `release` có `write`.
+- **Release đã tồn tại khi đẩy lại tag ⇒ CI DỪNG** (không xóa/đè asset, không clobber).
+  Muốn sửa lỗi: bump version + tag mới.
 
 ## Dòng phát hành `v0.1`
 
