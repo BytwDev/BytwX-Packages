@@ -54,7 +54,9 @@ jobs:
           set -euo pipefail
           FAIL=0
           while IFS= read -r -d '' f; do
-            head -n1 "$f" | grep -q python3 || continue
+            # Chỉ compile file CÓ shebang python3 — grep lỏng 'python3' từng oan file
+            # có chữ python3 ở dòng đầu (vd debian/control: 'Source: python3-bytwx-common')
+            head -n1 "$f" | grep -qE '^#!.*python3' || continue
             python3 -m py_compile "$f" || { echo "::error::py_compile FAIL: $f"; FAIL=1; }
           done < <(find . -path ./.git -prune -o -type f -print0 \
                      | grep -zvE 'vendor/|\.git/')

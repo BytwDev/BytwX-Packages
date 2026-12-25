@@ -55,9 +55,18 @@ def run_root_script(script, log=None, timeout=3600, on_line=None):
     """
     cb = log or on_line
     q = queue.Queue()
-    p = subprocess.Popen(["pkexec", "bash", "-c", script],
-                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                         text=True, errors="replace", start_new_session=True)
+    try:
+        p = subprocess.Popen(["pkexec", "bash", "-c", script],
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                             text=True, errors="replace", start_new_session=True)
+    except FileNotFoundError:
+        if cb:
+            cb("[!] Không tìm thấy pkexec (mã 127).\n")
+        return 127
+    except Exception as exc:  # noqa: BLE001
+        if cb:
+            cb(f"[!] {exc}\n")
+        return 1
     assert p.stdout is not None
 
     def _reader():
