@@ -69,15 +69,17 @@ def palette(mode: str = None) -> dict:
 
 
 def load_css(extra_css: str = "") -> None:
-    """Nạp CSS Sáng/Tối cho toàn màn hình — các app GỌI MỘT LẦN lúc khởi tạo,
-    không còn mỗi app tự viết một bộ CSS lệch nhau."""
+    """Nạp CSS Sáng/Tối cho toàn màn hình — các app GỌI MỘT LẦN lúc khởi tạo.
+    extra_css: CSS riêng của app — CŨNG được format với palette (dùng {win}, {text},
+    {accent}...) để màu đồng bộ tự động với Sáng/Tối, không hardcode."""
     try:
         import gi
         gi.require_version("Gtk", "3.0")
         from gi.repository import Gdk, Gtk
-        css = _CSS_TMPL.format(**palette())
+        pal = palette()
+        css = _CSS_TMPL.format(**pal)
         if extra_css:
-            css += "\n" + extra_css
+            css += "\n" + extra_css.format(**pal)
         provider = Gtk.CssProvider()
         provider.load_from_data(css.encode("utf-8"))
         screen = Gdk.Screen.get_default()

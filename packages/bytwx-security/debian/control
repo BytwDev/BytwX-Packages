@@ -7,7 +7,7 @@ Standards-Version: 4.6.2
 
 Package: bytwx-security
 Architecture: all
-Depends: clamav,
+Depends: python3-bytwx-common, clamav,
          ufw,
          apparmor,
          python3-gi,

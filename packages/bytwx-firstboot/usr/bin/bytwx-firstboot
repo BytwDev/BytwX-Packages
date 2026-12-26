@@ -21,24 +21,20 @@ import sys
 import threading
 import time
 
+from bytwx_common import gtkui
+
 MARKER = os.path.expanduser("~/.config/bytwx-firstboot.done")
 
-CSS = b"""
-window, dialog, box, label { background-color: #17181c; color: #e6e6e6; }
-button { background-image: none; background-color: #24262c; color: #e6e6e6;
-         border: 1px solid #3a3d46; border-radius: 6px; padding: 7px 18px; box-shadow: none; }
-button:hover { background-color: #2f323a; border-color: #5a5e69; }
-button:disabled { color: #6b6e76; background-color: #1d1f23; }
-button.suggested-action { background-color: #2f6feb; border-color: #4c8dff; color: #ffffff; }
-button.suggested-action:hover { background-color: #3b7bf5; }
-frame > label { color: #8ab4ff; font-weight: bold; }
-textview, textview text { background-color: #101115; color: #d7d9de; caret-color: #ffffff; }
-scrolledwindow { border: 1px solid #2b2d34; border-radius: 4px; }
-checkbutton, radiobutton { color: #e6e6e6; }
-.dim { color: #a8abb3; }
-.title { font-size: 22px; font-weight: bold; }
-.step { color: #8ab4ff; font-weight: bold; }
+
+# CSS riêng cho FirstBoot wizard — dùng palette placeholder để đồng bộ Sáng/Tối
+EXTRA_CSS = """
+label.step { font-size: 110%; font-weight: bold; color: {accent}; }
+label.dim { color: {text2}; font-size: 92%; }
+.frame { background-color: {card}; border: 1px solid {border}; border-radius: 10px; padding: 14px; }
+checkbutton { color: {text}; padding: 3px 0; }
+combobox { padding: 2px 0; }
 """
+
 
 # Tiêu đề 6 bước (dùng cho thanh bước trên cùng)
 STEP_TITLES = [
@@ -384,16 +380,8 @@ def main() -> int:
             self.set_border_width(16)
             self.step = 0
             self.running = False
-            try:
-                theme = Gtk.Settings.get_default().get_property("gtk-theme-name") or ""
-                if "light" not in theme.lower():  # theme tối: nạp CSS tối; Fluent-Light tự lo
-                    prov = Gtk.CssProvider()
-                    prov.load_from_data(CSS)
-                    scr = Gdk.Screen.get_default()
-                    if scr is not None:
-                        Gtk.StyleContext.add_provider_for_screen(scr, prov, Gtk.STYLE_PROVIDER_PRIORITY_USER)
-            except Exception:  # noqa: BLE001
-                pass
+            # Design System 2.0: CSS đồng bộ qua bytwx-common.gtkui (Sáng + Tối)
+            gtkui.load_css(extra_css=EXTRA_CSS)
 
             outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
             self.add(outer)

@@ -36,6 +36,8 @@ import time
 import urllib.error
 import urllib.request
 
+from bytwx_common import gtkui
+
 APP_ID = "bytwx-update"
 RELEASES_API = "https://api.github.com/repos/BytwDev/BytwX-Packages/releases/latest"
 STATE_DIR = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config")), "bytwx-update")
@@ -46,38 +48,26 @@ REBOOT_FLAG = "/var/run/reboot-required"
 HOLD_PKGS = ("bytwx-center", "bytwx-clean", "bytwx-firstboot", "bytwx-info",
              "bytwx-security", "bytwx-update", "mintwelcome")
 
-APP_CSS = b"""
-window, dialog { background-color: #202020; color: #f3f3f3; }
-box, notebook, notebook > stack { background-color: transparent; }
-label { color: #f3f3f3; }
-button { background-image: none; background-color: #2b2b2b; color: #f3f3f3;
-         border: 1px solid rgba(255,255,255,0.08); border-radius: 6px; padding: 6px 14px;
-         box-shadow: none; text-shadow: none; }
-button:hover { background-color: #323232; }
-button:disabled { color: #7a7a7a; background-color: #262626; }
-button.suggested-action { background-color: #60cdff; border-color: #60cdff; color: #062433; font-weight: 600; }
-button.suggested-action label { color: #062433; }
-button.suggested-action:hover { background-color: #7ad6ff; }
-.card { background-color: #2b2b2b; border: 1px solid rgba(255,255,255,0.065); border-radius: 9px; padding: 14px; }
-.dim { color: #a6a6a6; }
-.ok { color: #6ccb5f; font-weight: 600; }
-.warn { color: #f0c36b; font-weight: 600; }
-.err { color: #ff7b72; font-weight: 600; }
-.title { font-size: 20px; font-weight: bold; color: #f3f3f3; }
-.section { font-weight: 600; color: #f3f3f3; }
-progressbar trough { background-color: #1c1c1c; border-radius: 4px; min-height: 8px; }
-progressbar progress { background-color: #60cdff; border-radius: 4px; min-height: 8px; }
-textview, textview text { background-color: #1c1c1c; color: #d7d9de; caret-color: #ffffff; }
+
+# CSS riêng cho BytwX Update — dùng palette placeholder {win}/{text}/{accent}...
+# để tự đồng bộ Sáng/Tối qua bytwx_common.gtkui.load_css()
+EXTRA_CSS = """
+progressbar trough { background-color: {head}; border-radius: 4px; min-height: 8px; }
+progressbar progress { background-color: {accent}; border-radius: 4px; min-height: 8px; }
+textview, textview text { background-color: {log_bg}; color: {text}; caret-color: {text}; }
 textview.bx-log { font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace; font-size: 9pt; }
-scrolledwindow { border: 1px solid rgba(255,255,255,0.065); border-radius: 6px; }
-expander > title { color: #a6a6a6; }
-checkbutton { color: #f3f3f3; }
-treeview.view { background-color: #2b2b2b; color: #f3f3f3; }
-treeview.view:selected { background-color: rgba(96,205,255,0.14); color: #f3f3f3; }
-treeview.view header button { background-color: #1c1c1c; color: #a6a6a6; border-radius: 0;
-                              border: none; border-bottom: 1px solid rgba(255,255,255,0.065);
+treeview.view { background-color: {card}; color: {text}; }
+treeview.view:selected { background-color: {accent_soft}; color: {text}; }
+treeview.view header button { background-color: {head}; color: {text2}; border-radius: 0;
+                              border: none; border-bottom: 1px solid {border};
                               padding: 4px 8px; font-weight: 600; }
+label.ok { color: #4cc38a; font-weight: 600; }
+label.warn { color: #f0c36b; font-weight: 600; }
+label.err { color: #e06c75; font-weight: 600; }
+label.bx-title { font-size: 20px; font-weight: bold; color: {text}; }
+label.section { font-weight: 600; color: {text}; }
 """
+
 
 
 def run_cmd(args, timeout=30):
@@ -514,20 +504,7 @@ def launch_gui():
 
         # ---------- CSS ----------
         def _build_css(self):
-            try:
-                theme = Gtk.Settings.get_default().get_property("gtk-theme-name") or ""
-                if "light" in theme.lower():
-                    return  # theme sáng (Fluent-Light) tự lo — không nạp CSS tối
-            except Exception:
-                pass
-            try:
-                prov = Gtk.CssProvider()
-                prov.load_from_data(APP_CSS)
-                scr = Gdk.Screen.get_default()
-                if scr is not None:
-                    Gtk.StyleContext.add_provider_for_screen(scr, prov, Gtk.STYLE_PROVIDER_PRIORITY_USER)
-            except Exception:  # noqa: BLE001
-                pass
+            gtkui.load_css(extra_css=EXTRA_CSS)
 
         # ---------- UI ----------
         def _build_ui(self):
