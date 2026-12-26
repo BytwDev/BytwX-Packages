@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # language: Python 3 (PyGObject GTK3) · file: BytwX-Tools/bytwx-firstboot/bytwx-firstboot
-# BytwX First Boot 0.4 — trợ lý thiết lập 4 bước, hiện MỘT LẦN sau khi cài BytwX lên máy thật
+# BytwX First Boot 0.4 — trợ lý thiết lập 6 bước, hiện MỘT LẦN sau khi cài BytwX lên máy thật
 # (không hiện ở live USB; bỏ qua bằng --force để chạy tay):
 #   Bước 1  Ngôn ngữ & bàn phím : tiếng Việt đầy đủ + fcitx5-unikey + giờ Hà Nội, Firefox, codec media
 #   Bước 2  Phần cứng & nguồn   : power-profiles-daemon (pin/nhiệt), tắt Bluetooth, mở Driver Manager
@@ -40,7 +40,7 @@ checkbutton, radiobutton { color: #e6e6e6; }
 .step { color: #8ab4ff; font-weight: bold; }
 """
 
-# Tiêu đề 4 bước (dùng cho thanh bước trên cùng)
+# Tiêu đề 6 bước (dùng cho thanh bước trên cùng)
 STEP_TITLES = [
     "1/6 · Ngôn ngữ & Bộ gõ tiếng Việt",
     "2/6 · Giao diện: Sáng / Tối",
@@ -402,7 +402,7 @@ def main() -> int:
             head.get_style_context().add_class("title")
             outer.pack_start(head, False, False, 0)
             sub = Gtk.Label(xalign=0, label=(
-                "Trợ lý 4 bước giúp máy chạy đúng ý bạn ngay từ lần đầu. Mục nào đã có sẵn sẽ tự bỏ qua. "
+                "Trợ lý 6 bước giúp máy chạy đúng ý bạn ngay từ lần đầu. Mục nào đã có sẵn sẽ tự bỏ qua. "
                 "Bạn có thể bỏ qua bất cứ lúc nào — mọi thứ đều chỉnh lại được sau trong BytwX Center."))
             sub.set_line_wrap(True)
             outer.pack_start(sub, False, False, 0)
@@ -669,7 +669,7 @@ def main() -> int:
         # ---------- điều hướng ----------
         def _update_nav(self):
             self.step_lbl.set_text(STEP_TITLES[self.step])
-            self.dots.set_text("  ".join(("●" if i == self.step else "○") for i in range(4)))
+            self.dots.set_text("  ".join(("●" if i == self.step else "○") for i in range(6)))
             self.btn_back.set_sensitive(self.step > 0 and not self.running)
             self.btn_mid.set_visible(self.step < 5)
             self.btn_mid.set_sensitive(not self.running)

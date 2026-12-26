@@ -70,9 +70,16 @@ class TaskRunner:
         def worker():
             task.set_state("running")
             try:
-                task.result = fn(task)
-                # Hủy xong mới kết thúc (dù fn trả về bình thường) => cancelled
-                task.set_state("cancelled" if task.is_cancelled() else "success")
+                result = fn(task)
+                task.result = result
+                if task.is_cancelled():
+                    task.set_state("cancelled")
+                elif isinstance(result, int) and result != 0:
+                    # Quy ước: fn trả về int != 0 = thất bại (không cần raise)
+                    task.error = f"Mã thoát {result}"
+                    task.set_state("failed")
+                else:
+                    task.set_state("success")
             except Exception as exc:  # noqa: BLE001
                 task.error = str(exc)
                 task.set_state("failed")
