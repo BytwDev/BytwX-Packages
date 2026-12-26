@@ -181,8 +181,13 @@ echo '[OK] Tiếng Việt + fcitx5-unikey (Ctrl+Space) đã sẵn sàng (đăng 
 
 def _task(key: str, body: str) -> str:
     """Bọc 1 tác vụ root bằng marker 'BYTWX-TASK <key> rc=N' — worker đọc để lập
-    kết quả TỪNG tác vụ (success/failed), không còn đoán từ mã thoát chung."""
-    return f"echo 'BYTWX-TASK {key} begin'\n{body}\necho \"BYTWX-TASK {key} rc=$?\"\n"
+    kết quả TỪNG tác vụ (success/failed), không còn đoán từ mã thoát chung.
+    QUAN TRỌNG: mỗi tác vụ chạy trong subshell có set -Eeuo pipefail —
+    không có pipefail thì | tail -n N che mất exit code của apt-get (audit P0)."""
+    return (f"echo 'BYTWX-TASK {key} begin'\n"
+            f"( set -Eeuo pipefail; {body} )\n"
+            f"rc=$?\n"
+            f"echo \"BYTWX-TASK {key} rc=$rc\"\n")
 
 
 def build_root_script(sel: dict) -> str:

@@ -1129,13 +1129,18 @@ def launch_gui():
                     else:
                         log("  (chưa cài freshclam — bỏ qua)\n")
                     if shutil.which("fwupdmgr"):
-                        log("\n-- fwupd --\n")
-                        r = root_script("fwupdmgr refresh --force 2>&1; fwupdmgr get-updates 2>&1 | tail -n 40",
-                                        progress=progress, log=log, timeout=600,
-                                        phase=((lo + hi) / 2, hi))
+                        log("\n-- Firmware: KIỂM TRA (không tự flash — cần xác nhận) --\n")
+                        # pipefail: lỗi refresh không bị get-updates che mất
+                        r = root_script(
+                            "set -o pipefail; fwupdmgr refresh --force 2>&1; "
+                            "fwupdmgr get-updates 2>&1 | tail -n 40",
+                            progress=progress, log=log, timeout=600,
+                            phase=((lo + hi) / 2, hi))
                         if r != 0 and rc == 0:
                             rc = r
-                        log("  (muốn cài firmware: mở 'fwupd (GUI)' hoặc chạy: sudo fwupdmgr update)\n")
+                        log("  (đây là KIỂM TRA — không tự cài firmware. "
+                            "Muốn cập nhật: mở 'fwupd (GUI)' hoặc chạy: sudo fwupdmgr update. "
+                            "CẨN THẬN: cắm nguồn điện, không tắt máy khi đang flash.)\n")
                     else:
                         log("  (chưa cài fwupdmgr — bỏ qua)\n")
                     return rc

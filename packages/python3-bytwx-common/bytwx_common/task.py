@@ -76,7 +76,8 @@ class TaskRunner:
             except Exception as exc:  # noqa: BLE001
                 task.error = str(exc)
                 task.set_state("failed")
-            if task.state != "cancelled" and on_finished:
+            # on_finished LUÔN được gọi (kể cả cancelled) — app cần biết task đã dừng
+            if on_finished:
                 on_finished(task)
 
         task._thread = threading.Thread(target=worker, daemon=True,
