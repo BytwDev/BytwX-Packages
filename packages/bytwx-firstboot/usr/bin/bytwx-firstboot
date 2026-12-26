@@ -42,10 +42,12 @@ checkbutton, radiobutton { color: #e6e6e6; }
 
 # Tiêu đề 4 bước (dùng cho thanh bước trên cùng)
 STEP_TITLES = [
-    "1/4 · Ngôn ngữ & bàn phím",
-    "2/4 · Phần cứng & nguồn",
-    "3/4 · Giao diện & tiện ích",
-    "4/4 · An toàn & phục hồi",
+    "1/6 · Ngôn ngữ & Bộ gõ tiếng Việt",
+    "2/6 · Giao diện: Sáng / Tối",
+    "3/6 · Bố cục taskbar & hiệu ứng",
+    "4/6 · Ứng dụng cơ bản",
+    "5/6 · An toàn & Sao lưu",
+    "6/6 · Áp dụng & Hoàn tất",
 ]
 
 
@@ -413,8 +415,9 @@ def main() -> int:
             self.stack.set_transition_duration(160)
             self.stack.set_vexpand(True)
             outer.pack_start(self.stack, True, True, 0)
-            self.pages = [self._page_language(), self._page_hardware(),
-                          self._page_look(), self._page_safety()]
+            self.pages = [self._page_language(), self._page_mode(),
+                          self._page_taskbar(), self._page_apps(),
+                          self._page_safety(), self._page_finish()]
             for i, page in enumerate(self.pages):
                 self.stack.add_named(page, f"p{i}")
 
@@ -498,10 +501,6 @@ def main() -> int:
                  "giờ Hà Nội") + ("  ✓ đã có sẵn" if ready else ""),
                 active=not ready, sensitive=not ready)
             box.pack_start(self.chk_vi, False, False, 0)
-            self.chk_browser = self._check(
-                "Cài Firefox (trình duyệt web)" + ("  ✓ đã có sẵn" if pkg_installed("firefox") else ""),
-                active=not pkg_installed("firefox"), sensitive=not pkg_installed("firefox"))
-            box.pack_start(self.chk_browser, False, False, 0)
             codecs = pkg_installed("mint-meta-codecs") or pkg_installed("ubuntu-restricted-extras")
             self.chk_codecs = self._check(
                 "Codec media — xem/nghe MP4, MP3, DVD… (mint-meta-codecs hoặc ubuntu-restricted-extras)"
@@ -515,47 +514,32 @@ def main() -> int:
             return page
 
         # ---------- BƯỚC 2 ----------
-        def _page_hardware(self) -> Gtk.Widget:
+        # ---------- BƯỚC 2: SÁNG/TỐI ----------
+        def _page_mode(self) -> Gtk.Widget:
             page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
-            fr, box = self._frame("Phần cứng, nguồn & driver",
-                                  "Máy bàn hay laptop đều ổn với các lựa chọn mặc định. "
-                                  "Bạn có thể đổi lại bất cứ lúc nào trong BytwX Center.")
-            ppd = pkg_installed("power-profiles-daemon") or has_cmd("powerprofilesctl")
-            self.chk_power = self._check(
-                "Quản lý hiệu năng/pin (power-profiles-daemon — chọn Cân bằng / Tiết kiệm pin / Hiệu năng)"
-                + ("  ✓ đã có sẵn" if ppd else ""), active=True, sensitive=True)
-            box.pack_start(self.chk_power, False, False, 0)
-            bt_on = False
-            if has_cmd("systemctl"):
-                try:
-                    bt_on = subprocess.run(["systemctl", "is-enabled", "bluetooth.service"],
-                                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                           timeout=5).returncode == 0
-                except Exception:  # noqa: BLE001
-                    bt_on = False
-            self.chk_nobt = self._check(
-                "Tắt Bluetooth để tiết kiệm RAM/pin (bật lại được trong BytwX Center → Dịch vụ)",
-                active=False, sensitive=bt_on)
-            box.pack_start(self.chk_nobt, False, False, 0)
-            self.chk_drivers = Gtk.CheckButton(label="Mở Trình quản lý Driver sau khi hoàn tất (cài driver GPU/Wi-Fi nếu cần)")
-            self.chk_drivers.set_active(has_cmd("mintdrivers") or has_cmd("driver-manager"))
-            self.chk_drivers.set_sensitive(self.chk_drivers.get_active())
-            box.pack_start(self.chk_drivers, False, False, 0)
+            fr, box = self._frame("Giao diện Sáng / Tối",
+                                  "Chọn chế độ màu hệ thống — đổi Sáng ↔ Tối bất cứ lúc nào trong "
+                                  "Cài đặt BytwX › Cá nhân hoá (đồng bộ cả con trỏ + màn hình đăng nhập).")
+            self.rb_mode_light = Gtk.RadioButton.new_with_label(None, "Sáng (khuyên dùng) — nền trắng, dễ nhìn ban ngày")
+            self.rb_mode_dark = Gtk.RadioButton.new_with_label_from_widget(self.rb_mode_light,
+                                                                           "Tối — nền Fluent tối kiểu Windows 11")
+            box.pack_start(self.rb_mode_light, False, False, 0)
+            box.pack_start(self.rb_mode_dark, False, False, 0)
+            note = Gtk.Label(xalign=0, label=(
+                "Hệ thống mặc định Sáng. Taskbar giữ phong cách riêng của BytwX; "
+                "đổi sau bằng bytwx-layout light | dark."))
+            note.set_line_wrap(True)
+            note.get_style_context().add_class("dim")
+            box.pack_start(note, False, False, 0)
             page.pack_start(fr, False, False, 0)
-            tip = Gtk.Label(xalign=0, label=(
-                "Máy BytwX đã bật sẵn zram (swap nén zstd), earlyoom chống treo khi hết RAM, "
-                "TRIM SSD hằng tuần và sysctl tối ưu cho máy ít RAM — không cần chỉnh gì thêm."))
-            tip.set_line_wrap(True)
-            tip.get_style_context().add_class("dim")
-            page.pack_start(tip, False, False, 0)
             return page
 
-        # ---------- BƯỚC 3 ----------
-        def _page_look(self) -> Gtk.Widget:
+        # ---------- BƯỚC 3: TASKBAR & HIỆU ỨNG ----------
+        def _page_taskbar(self) -> Gtk.Widget:
             page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
-            fr, box = self._frame("Giao diện & tiện ích",
-                                  "BytwX 0.2 mặc định dùng giao diện Fluent tối kiểu Windows 11: taskbar đáy 44px, "
-                                  "menu lưới icon lớn, con trỏ BytwX. Có thể đổi sang kiểu truyền thống hoặc Docklike.")
+            fr, box = self._frame("Bố cục taskbar & hiệu ứng",
+                                  "Kiểu Windows 11: Start ở giữa, Widgets góc trái. Có thể đổi sang kiểu "
+                                  "truyền thống hoặc Docklike.")
             row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
             row.pack_start(Gtk.Label(label="Bố cục taskbar:"), False, False, 0)
             self.cb_layout = Gtk.ComboBoxText()
@@ -583,6 +567,26 @@ def main() -> int:
                 active=not picom_ok, sensitive=True)
             box.pack_start(self.chk_picom, False, False, 0)
 
+            page.pack_start(fr, False, False, 0)
+            tip = Gtk.Label(xalign=0, label=(
+                "Kiến thức nhanh: Super+Space mở menu BytwX (giữa màn hình) · Super+E mở file · "
+                "Super+Shift+S chụp màn hình · Super+L khóa máy · Ctrl+Alt+T mở terminal."))
+            tip.set_line_wrap(True)
+            tip.get_style_context().add_class("dim")
+            page.pack_start(tip, False, False, 0)
+            return page
+
+        # ---------- BƯỚC 4: ỨNG DỤNG CƠ BẢN ----------
+        def _page_apps(self) -> Gtk.Widget:
+            page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+            fr, box = self._frame("Ứng dụng cơ bản",
+                                  "Trình duyệt web và gói ứng dụng theo nhu cầu. Mục nào đã có sẽ tự bỏ qua; "
+                                  "mọi thứ đều cài thêm được sau trong BytwX Center.")
+            ready = pkg_installed("firefox")
+            self.chk_browser = self._check(
+                "Firefox — trình duyệt web mặc định" + ("  ✓ đã có sẵn" if ready else ""),
+                active=not ready, sensitive=not ready)
+            box.pack_start(self.chk_browser, False, False, 0)
             row2 = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
             row2.pack_start(Gtk.Label(label="Gói việc làm (tùy chọn, tải nặng):"), False, False, 0)
             self.cb_bundle = Gtk.ComboBoxText()
@@ -594,20 +598,35 @@ def main() -> int:
             row2.pack_start(self.cb_bundle, True, True, 0)
             box.pack_start(row2, False, False, 0)
             page.pack_start(fr, False, False, 0)
-            tip = Gtk.Label(xalign=0, label=(
-                "Kiến thức nhanh: Super+Space mở menu BytwX (giữa màn hình) · Super+E mở file · "
-                "Super+Shift+S chụp màn hình · Super+L khóa máy · Ctrl+Alt+T mở terminal."))
-            tip.set_line_wrap(True)
-            tip.get_style_context().add_class("dim")
-            page.pack_start(tip, False, False, 0)
             return page
 
-        # ---------- BƯỚC 4 ----------
+        # ---------- BƯỚC 5: AN TOÀN & SAO LƯU ----------
         def _page_safety(self) -> Gtk.Widget:
             page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
-            fr, box = self._frame("An toàn & phục hồi",
-                                  "Ba việc nên làm ngay sau khi cài. Mục nào đã có (UFW đang bật, DB ClamAV đã tải, "
+            fr, box = self._frame("An toàn & Sao lưu",
+                                  "Các việc nên làm ngay sau khi cài. Mục nào đã có (UFW đang bật, DB ClamAV đã tải, "
                                   "đã có snapshot) sẽ tự động bỏ qua.")
+            ppd = pkg_installed("power-profiles-daemon") or has_cmd("powerprofilesctl")
+            self.chk_power = self._check(
+                "Quản lý hiệu năng/pin (power-profiles-daemon)"
+                + ("  ✓ đã có sẵn" if ppd else ""), active=True, sensitive=True)
+            box.pack_start(self.chk_power, False, False, 0)
+            bt_on = False
+            if has_cmd("systemctl"):
+                try:
+                    bt_on = subprocess.run(["systemctl", "is-enabled", "bluetooth.service"],
+                                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                           timeout=5).returncode == 0
+                except Exception:  # noqa: BLE001
+                    bt_on = False
+            self.chk_nobt = self._check(
+                "Tắt Bluetooth để tiết kiệm RAM/pin (bật lại được trong BytwX Center → Dịch vụ)",
+                active=False, sensitive=bt_on)
+            box.pack_start(self.chk_nobt, False, False, 0)
+            self.chk_drivers = Gtk.CheckButton(label="Mở Trình quản lý Driver sau khi hoàn tất (cài driver GPU/Wi-Fi nếu cần)")
+            self.chk_drivers.set_active(has_cmd("mintdrivers") or has_cmd("driver-manager"))
+            self.chk_drivers.set_sensitive(self.chk_drivers.get_active())
+            box.pack_start(self.chk_drivers, False, False, 0)
             self.chk_ufw = self._check(
                 "Bật tường lửa UFW (chặn kết nối vào, cho phép ra Internet)", active=True, sensitive=True)
             box.pack_start(self.chk_ufw, False, False, 0)
@@ -627,6 +646,18 @@ def main() -> int:
                 "Có thể đóng cửa sổ bất cứ lúc nào; lần sau mở lại từ menu 'BytwX First Boot'."))
             self.lbl_ready.set_line_wrap(True)
             self.lbl_ready.get_style_context().add_class("dim")
+
+        # ---------- BƯỚC 6: HOÀN TẤT ----------
+        def _page_finish(self) -> Gtk.Widget:
+            page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+            fr, box = self._frame("Sẵn sàng áp dụng",
+                                  "Bấm “Hoàn tất & Áp dụng ✓” để chạy các mục đã chọn. Trạng thái từng tác vụ "
+                                  "hiện ngay bên dưới; mục lỗi được đánh dấu rõ và sẽ nhắc lại lần boot sau.")
+            box.pack_start(Gtk.Label(xalign=0, label=(
+                "Sau khi hoàn tất: đăng xuất/đăng nhập lại nếu cài bộ gõ tiếng Việt; "
+                "khởi động lại nếu khôi phục hệ thống.")), False, False, 0)
+            page.pack_start(fr, False, False, 0)
+            return page
             page.pack_start(self.lbl_ready, False, False, 0)
             return page
 
@@ -635,9 +666,9 @@ def main() -> int:
             self.step_lbl.set_text(STEP_TITLES[self.step])
             self.dots.set_text("  ".join(("●" if i == self.step else "○") for i in range(4)))
             self.btn_back.set_sensitive(self.step > 0 and not self.running)
-            self.btn_mid.set_visible(self.step < 3)
+            self.btn_mid.set_visible(self.step < 5)
             self.btn_mid.set_sensitive(not self.running)
-            if self.step == 3:
+            if self.step == 5:
                 self.btn_next.set_label("Hoàn tất & Áp dụng ✓")
             else:
                 self.btn_next.set_label("Tiếp tục →")
@@ -654,7 +685,7 @@ def main() -> int:
         def go_next(self, skip_step=False):
             if self.running:
                 return
-            if self.step < 3:
+            if self.step < 5:
                 # "Bỏ qua bước này" chỉ chuyển trang, KHÔNG áp dụng lựa chọn của bước đó
                 self.step += 1
                 self.stack.set_visible_child_name(f"p{self.step}")
@@ -683,6 +714,7 @@ def main() -> int:
                 sel["power"] = self.chk_power.get_active()
                 sel["nobt"] = self.chk_nobt.get_active() and self.chk_nobt.get_sensitive()
                 sel["picom"] = self.chk_picom.get_active()
+                sel["mode"] = "dark" if self.rb_mode_dark.get_active() else "light"
                 sel["effects"] = self.cb_effects.get_active_id() or "auto"
                 sel["layout"] = self.cb_layout.get_active_id() or "win11"
                 sel["bundle"] = self.cb_bundle.get_active_id() or "none"
@@ -719,6 +751,7 @@ def main() -> int:
                                      or (k == "bundle" and (sel.get("bundle") or "none")
                                         in ("dev", "graphics", "creator"))
                                      else "skipped") for k in task_keys}
+                results["mode"] = "pending"
                 results["layout"] = "pending"
                 results["effects"] = "pending"
                 ui(self.show_task_states, results, sel)
@@ -739,6 +772,14 @@ def main() -> int:
                 if root_needed:
                     rc = run_root(script, on_line)
                     ui(self.append, f"\n[mã thoát phần root: {rc}]\n")
+                # Sáng/Tối trước — bytwx-layout light|dark đổi theme + icon + con trỏ + LightDM
+                mode = sel.get("mode") or "light"
+                ui(self.append, f"\n== [3] Áp giao diện {'Tối' if mode == 'dark' else 'Sáng'}...\n")
+                results["mode"] = "running"
+                ui(self.update_task_states, results)
+                rc_m = run_user(["bytwx-layout", mode], lambda t: ui(self.append, t))
+                ui(self.append, f"[mã thoát bytwx-layout {mode}: {rc_m}]\n")
+                results["mode"] = "success" if rc_m == 0 else "failed"
                 # Bước 3 (quyền người dùng): bố cục taskbar + preset hiệu ứng
                 ui(self.append, "\n== [3] Áp bố cục taskbar...\n")
                 results["layout"] = "running"
@@ -784,7 +825,8 @@ def main() -> int:
             "vi": "Tiếng Việt + bộ gõ", "browser": "Firefox", "codecs": "Codec media",
             "power": "Tối ưu nguồn", "nobt": "Tắt Bluetooth", "picom": "picom",
             "bundle": "Gói việc làm", "ufw": "Tường lửa UFW", "clamdb": "DB virus ClamAV",
-            "snapshot": "Snapshot Timeshift", "layout": "Bố cục taskbar", "effects": "Hiệu ứng",
+            "snapshot": "Snapshot Timeshift", "mode": "Giao diện Sáng/Tối",
+            "layout": "Bố cục taskbar", "effects": "Hiệu ứng",
         }
         _STATE_MARK = {"pending": "○", "running": "●", "success": "✓",
                        "failed": "✗", "skipped": "–", "cancelled": "⊘"}
