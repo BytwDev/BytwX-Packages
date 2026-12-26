@@ -418,6 +418,18 @@ def main() -> int:
             for i, page in enumerate(self.pages):
                 self.stack.add_named(page, f"p{i}")
 
+            # BẢNG TRẠNG THÁI TỪNG TÁC VỤ (state machine hiển thị trực tiếp):
+            # ○ pending · ● running · ✓ success · ✗ failed · – skipped · ⊘ cancelled
+            self.task_rows: dict = {}          # key -> Gtk.Label trạng thái
+            self.task_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+            self.task_box.get_style_context().add_class("card")
+            self.task_box.set_margin_start(16)
+            self.task_box.set_margin_end(16)
+            self.task_rev = Gtk.Revealer()
+            self.task_rev.add(self.task_box)
+            self.task_rev.set_reveal_child(False)
+            outer.pack_start(self.task_rev, False, False, 0)
+
             # Vùng log (chỉ hiện khi bắt đầu chạy)
             self.revealer = Gtk.Revealer()
             sc = Gtk.ScrolledWindow()
@@ -427,6 +439,7 @@ def main() -> int:
                                    wrap_mode=Gtk.WrapMode.WORD_CHAR)
             sc.add(self.tv)
             self.revealer.add(sc)
+            self.revealer.set_reveal_child(False)
             outer.pack_start(self.revealer, False, False, 0)
 
             # Thanh điều hướng
@@ -708,12 +721,19 @@ def main() -> int:
                                      else "skipped") for k in task_keys}
                 results["layout"] = "pending"
                 results["effects"] = "pending"
+                ui(self.show_task_states, results, sel)
 
                 def on_line(line: str):
                     ui(self.append, line)
                     m = re.match(r"BYTWX-TASK (\S+) rc=(\d+)", line)
                     if m and m.group(1) in results:
                         results[m.group(1)] = "success" if m.group(2) == "0" else "failed"
+                        ui(self.update_task_states, results)
+                    elif re.match(r"BYTWX-TASK \S+ begin", line):
+                        mk = re.match(r"BYTWX-TASK (\S+) begin", line).group(1)
+                        if mk in results and results[mk] == "pending":
+                            results[mk] = "running"
+                            ui(self.update_task_states, results)
 
                 ui(self.append, "=== BytwX First Boot 0.4 ===\n")
                 if root_needed:
@@ -721,6 +741,8 @@ def main() -> int:
                     ui(self.append, f"\n[mã thoát phần root: {rc}]\n")
                 # Bước 3 (quyền người dùng): bố cục taskbar + preset hiệu ứng
                 ui(self.append, "\n== [3] Áp bố cục taskbar...\n")
+                results["layout"] = "running"
+                ui(self.update_task_states, results)
                 rc_l = run_user(["bytwx-layout", sel.get("layout") or "win11"], lambda t: ui(self.append, t))
                 ui(self.append, f"[mã thoát bytwx-layout: {rc_l}]\n")
                 results["layout"] = "success" if rc_l == 0 else "failed"
@@ -742,6 +764,8 @@ def main() -> int:
                     except Exception:
                         fx = "smooth"
                 ui(self.append, f"\n== [3] Áp hiệu ứng '{fx}'...\n")
+                results["effects"] = "running"
+                ui(self.update_task_states, results)
                 rc_e = run_user(["bytwx-effects", fx], lambda t: ui(self.append, t))
                 ui(self.append, f"[mã thoát bytwx-effects: {rc_e}]\n")
                 if rc_e != 0:
@@ -751,9 +775,53 @@ def main() -> int:
                 for k, v in results.items():
                     if v == "pending":
                         results[k] = "failed"
+                GLib.idle_add(self.update_task_states, results)
                 GLib.idle_add(self.done, results)
 
             threading.Thread(target=worker, daemon=True).start()
+
+        TASK_LABELS = {
+            "vi": "Tiếng Việt + bộ gõ", "browser": "Firefox", "codecs": "Codec media",
+            "power": "Tối ưu nguồn", "nobt": "Tắt Bluetooth", "picom": "picom",
+            "bundle": "Gói việc làm", "ufw": "Tường lửa UFW", "clamdb": "DB virus ClamAV",
+            "snapshot": "Snapshot Timeshift", "layout": "Bố cục taskbar", "effects": "Hiệu ứng",
+        }
+        _STATE_MARK = {"pending": "○", "running": "●", "success": "✓",
+                       "failed": "✗", "skipped": "–", "cancelled": "⊘"}
+        _STATE_COLOR = {"pending": "#9a9aa2", "running": "#d7b45a", "success": "#4cc38a",
+                        "failed": "#e06c75", "skipped": "#9a9aa2", "cancelled": "#9a9aa2"}
+
+        def show_task_states(self, results, sel):
+            """Dựng hàng trạng thái cho MỖI tác vụ lần đầu (gọi 1 lần khi bắt đầu)."""
+            try:
+                for k in results:
+                    if k in self.task_rows:
+                        continue
+                    row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+                    name = Gtk.Label(label=self.TASK_LABELS.get(k, k), xalign=0)
+                    name.get_style_context().add_class("dim")
+                    st = Gtk.Label(xalign=1)
+                    st.set_hexpand(True)
+                    row.pack_start(name, False, False, 0)
+                    row.pack_start(st, True, True, 0)
+                    self.task_box.pack_start(row, False, False, 0)
+                    self.task_rows[k] = st
+                self.task_box.show_all()
+                self.task_rev.set_reveal_child(True)
+                self.update_task_states(results)
+            except Exception:  # noqa: BLE001
+                pass
+
+        def update_task_states(self, results):
+            """Cập nhật dấu + màu theo trạng thái (gọi khi mỗi tác vụ đổi state)."""
+            try:
+                for k, st_lbl in self.task_rows.items():
+                    state = results.get(k, "pending")
+                    st_lbl.set_markup(
+                        f"<span foreground='{self._STATE_COLOR.get(state, '#9a9aa2')}'>"
+                        f"{self._STATE_MARK.get(state, '○')} {state}</span>")
+            except Exception:  # noqa: BLE001
+                pass
 
         def done(self, results=None):
             self.running = False

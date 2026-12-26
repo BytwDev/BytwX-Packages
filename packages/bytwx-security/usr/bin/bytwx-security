@@ -109,6 +109,15 @@ textview, textview text {{
 scrolledwindow {{ border: 1px solid {border}; border-radius: 6px; }}
 checkbutton {{ color: {text}; }}
 separator {{ background-color: {border}; }}
+/* Sidebar dọc đồng bộ BytwX Settings */
+.bx-side {{ background-color: {head}; border: 1px solid {border}; border-radius: 10px; padding: 6px 4px; }}
+.bx-sidebtn {{ background-image: none; background-color: transparent; border: none; border-radius: 8px; padding: 8px 10px; }}
+.bx-sidebtn:hover {{ background-color: {accent_soft}; border-color: transparent; }}
+.bx-sidebtn.checked {{ background-color: {accent_soft}; border-color: transparent; }}
+.bx-sidebtn.checked label {{ color: {accent}; font-weight: bold; }}
+.bx-sidebtn-label {{ color: {text}; }}
+scrollbar {{ min-width: 8px; }}
+scrollbar slider {{ background-color: {accent_soft}; border-radius: 4px; }}
 """
 
 
@@ -617,20 +626,97 @@ class SecurityApp(Gtk.Window):
 
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         root.pack_start(header, False, False, 0)
-        notebook = Gtk.Notebook()
-        notebook.set_margin_start(10)
-        notebook.set_margin_end(10)
-        notebook.set_margin_bottom(10)
-        root.pack_start(notebook, True, True, 0)
+
+        # Sidebar dọc đồng bộ BytwX Settings (thay Notebook ngang) + Gtk.Stack
+        body = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        body.set_margin_start(10)
+        body.set_margin_end(10)
+        body.set_margin_bottom(10)
+        root.pack_start(body, True, True, 0)
         self.add(root)
-        notebook.append_page(self._make_scan_tab(), Gtk.Label(label="Quét virus"))
-        notebook.append_page(self._make_quarantine_tab(), Gtk.Label(label="Cách ly"))
-        notebook.append_page(self._make_firewall_tab(), Gtk.Label(label="Tường lửa"))
-        notebook.append_page(self._make_apparmor_tab(), Gtk.Label(label="AppArmor"))
-        notebook.append_page(self._make_audit_tab(), Gtk.Label(label="Kiểm tra"))
+        side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        side.get_style_context().add_class("bx-side")
+        side.set_size_request(196, -1)
+        side.set_valign(Gtk.Align.FILL)
+        body.pack_start(side, False, False, 0)
+        self.stack = Gtk.Stack()
+        self.stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
+        self.stack.set_transition_duration(120)
+        body.pack_start(self.stack, True, True, 0)
+
+        # LAZY: cửa sổ hiện NGAY, trang được dựng khi chọn lần đầu (bỏ khối kiểm tra
+        # hệ thống đồng bộ trước khi vẽ — audit UX). Định nghĩa trang + icon + builder.
+        self._page_defs = [
+            ("scan",       "Quét virus",            "edit-find-symbolic"),
+            ("quarantine", "Cách ly",               "folder-symbolic"),
+            ("firewall",   "Tường lửa",             "network-workgroup-symbolic"),
+            ("apparmor",   "AppArmor",              "security-medium-symbolic"),
+            ("audit",      "Kiểm tra",              "task-due-symbolic"),
+        ]
+        self._builders = {
+            "scan": self._make_scan_tab,
+            "quarantine": self._make_quarantine_tab,
+            "firewall": self._make_firewall_tab,
+            "apparmor": self._make_apparmor_tab,
+            "audit": self._make_audit_tab,
+        }
+        self._built = set()
+        self.side_buttons = {}
+        for key, label, icon in self._page_defs:
+            btn = Gtk.Button()
+            btn.get_style_context().add_class("bx-sidebtn")
+            btn.set_relief(Gtk.ReliefStyle.NONE)
+            hb = Gtk.Box(spacing=10)
+            hb.pack_start(Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.MENU), False, False, 0)
+            lbl = Gtk.Label(label=label, xalign=0)
+            lbl.get_style_context().add_class("bx-sidebtn-label")
+            hb.pack_start(lbl, True, True, 0)
+            btn.add(hb)
+            btn.connect("clicked", lambda _b, k=key: self.show_page(k))
+            self.side_buttons[key] = btn
+            side.pack_start(btn, False, False, 0)
+            # placeholder cho từng trang — dựng thật khi chọn
+            ph = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+            ph.pack_start(Gtk.Label(label="Đang tải…"), True, True, 0)
+            self.stack.add_named(ph, key)
         self.connect("destroy", Gtk.main_quit)
         self.show_all()
+        # Header (đọc tệp, nhanh) + trang đầu dựng sau 1 nhịp idle — cửa sổ đã kịp vẽ
         self._refresh_header()
+        GLib.idle_add(self.show_page, "scan")
+        # Dựng sẵn các trang còn lại trong nền (sau 1.5s) — chọn tab sau là tức thì
+        GLib.timeout_add(1500, self._prebuild_rest)
+
+    def _prebuild_rest(self):
+        for key, _label, _icon in self._page_defs:
+            if key not in self._built:
+                self._build_page(key)
+                break  # mỗi nhịp dựng 1 trang, hẹn tiếp
+        pending = [k for k, _l, _i in self._page_defs if k not in self._built]
+        return bool(pending)  # còn trang thì hẹn nhịp sau
+
+    def show_page(self, key):
+        # Cập nhật trạng thái sidebar
+        for k, btn in self.side_buttons.items():
+            ctx = btn.get_style_context()
+            if k == key:
+                ctx.add_class("checked")
+            else:
+                ctx.remove_class("checked")
+        self.stack.set_visible_child_name(key)
+        if key not in self._built:
+            GLib.idle_add(self._build_page, key)
+
+    def _build_page(self, key):
+        if key in self._built:
+            return False
+        ph = self.stack.get_child_by_name(key)
+        if ph is not None:
+            self.stack.remove(ph)
+        self.stack.add_named(self._builders[key](), key)
+        self.stack.set_visible_child_name(key)
+        self._built.add(key)
+        return False
 
     def _refresh_header(self):
         """Trạng thái tổng quan trên thẻ đầu trang + thời điểm cập nhật DB virus."""
