@@ -92,6 +92,7 @@ def read_pause():
     """Trả về (đang_tạm_ẩn: bool, chuỗi_mô_tả). Đọc được cả epoch và ISO-date (bản cũ)."""
     raw = ""
     try:
+        raw = ""
         with open(PAUSE_FILE, encoding="utf-8") as fh:
             raw = fh.read().strip()
         until = float(raw)
@@ -102,6 +103,8 @@ def read_pause():
             until = datetime.datetime.fromisoformat(raw).timestamp()
         except ValueError:
             return False, ""
+    if until is None:
+        return False, ""
     if until > time.time():
         dt = datetime.datetime.fromtimestamp(until)
         left = max(1, int((until - time.time()) // 86400) + (1 if (until - time.time()) % 86400 else 0))

@@ -639,6 +639,8 @@ def main() -> int:
                 "Có thể đóng cửa sổ bất cứ lúc nào; lần sau mở lại từ menu 'BytwX First Boot'."))
             self.lbl_ready.set_line_wrap(True)
             self.lbl_ready.get_style_context().add_class("dim")
+            page.pack_start(self.lbl_ready, False, False, 0)
+            return page
 
         # ---------- BƯỚC 6: HOÀN TẤT ----------
         def _page_finish(self) -> Gtk.Widget:
@@ -650,8 +652,6 @@ def main() -> int:
                 "Sau khi hoàn tất: đăng xuất/đăng nhập lại nếu cài bộ gõ tiếng Việt; "
                 "khởi động lại nếu khôi phục hệ thống.")), False, False, 0)
             page.pack_start(fr, False, False, 0)
-            return page
-            page.pack_start(self.lbl_ready, False, False, 0)
             return page
 
         # ---------- điều hướng ----------
